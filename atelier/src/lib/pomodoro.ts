@@ -8,8 +8,19 @@ export const PRESETS = {
 } as const;
 
 export const MUSIC_TRACKS: MusicTrack[] = [
+  { id: 'amber-reading-lamp', title: 'Amber Reading Lamp', zh: '琥珀台灯', bpm: 76, key: 'D major', secs: 125.3, lead: 'Felt Piano & Warm Pad' },
+  { id: 'bathyal-tide', title: 'Bathyal Tide', zh: '深潮', bpm: 72, key: 'E minor', secs: 138.5, lead: 'Sub Bass & Brushed Kit' },
+  { id: 'brass-gears', title: 'Brass Gears', zh: '黄铜齿轮', bpm: 84, key: 'G major', secs: 125.6, lead: 'Rhodes & Tick-Tock Perc' },
+  { id: 'candlelight-pages', title: 'Candlelight Pages', zh: '烛光书页', bpm: 78, key: 'F major', secs: 129.2, lead: 'Nylon Guitar & Airy Pad' },
   { id: 'indigo-observatory', title: 'Indigo Observatory', zh: '靛紫观星台', bpm: 80, key: 'A major', secs: 128.0, lead: 'Juno Pad & Pluck' },
+  { id: 'moonlit-swell', title: 'Moonlit Swell', zh: '月下涌浪', bpm: 74, key: 'C minor', secs: 133.0, lead: 'Glass Marimba & Strings' },
+  { id: 'pelagic-drift', title: 'Pelagic Drift', zh: '远洋漂流', bpm: 70, key: 'A minor', secs: 138.5, lead: 'Drifting Pad & Singing Bowls' },
+  { id: 'rain-on-glass', title: 'Rain on Glass', zh: '玻璃雨声', bpm: 76, key: 'Bb major', secs: 130.1, lead: 'Rain Texture & Keys' },
+  { id: 'sunflower-hour', title: 'Sunflower Hour', zh: '向日葵时刻', bpm: 82, key: 'C major', secs: 122.5, lead: 'Upright Piano & Flute' },
+  { id: 'twin-star-lullaby', title: 'Twin Star Lullaby', zh: '双星摇篮曲', bpm: 68, key: 'F# minor', secs: 130.0, lead: 'Music Box & Choir Pad' },
+  { id: 'velvet-folio', title: 'Velvet Folio', zh: '绒面书册', bpm: 80, key: 'Eb major', secs: 125.5, lead: 'Muted Strings & Celesta' },
 ];
+
 
 export function pad2(n: number): string {
   return String(n).padStart(2, '0');
