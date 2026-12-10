@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/logo.png" width="112" alt="Sanctuary Atelier logo">
+
 # Sanctuary Atelier
 
 **A local-first, dual-mode productivity workbench combining a structured study desk with interactive living companion rooms, a Lofi console, and an auditable local AI assistant.**
@@ -14,6 +16,8 @@
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
 </div>
+
+![Sanctuary Atelier — Atelier mode: overview, focus timer, AI companion](docs/preview-atelier.webp)
 
 ---
 

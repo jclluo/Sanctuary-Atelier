@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/logo.png" width="112" alt="Sanctuary Atelier logo">
+
 # Sanctuary Atelier
 
 **一款本地优先的双模式桌面效率工作台：将结构化书桌工具与实景交互陪伴房间、Lofi 音乐台及可审计的本地 AI 伙伴融为一体。**
@@ -14,6 +16,8 @@
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
 </div>
+
+![Sanctuary Atelier 工作台模式：总览、专注计时与本地 AI 伙伴](docs/preview-atelier.webp)
 
 ---
 
