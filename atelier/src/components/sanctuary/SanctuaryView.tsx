@@ -1,0 +1,953 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  BookOpen,
+  Disc3,
+  ListMusic,
+  Maximize2,
+  MessageSquare,
+  Moon,
+  Pause,
+  Play,
+  SkipForward,
+  Sparkles,
+  Sun,
+  Waves,
+} from 'lucide-react';
+import { useWorkbench } from '@/context/WorkbenchContext';
+import type { SanctuaryScene } from '@/types';
+import { dayKey, formatMMSS, MUSIC_TRACKS, playClockTick, playIrisChime } from '@/lib/pomodoro';
+import { newId } from '@/lib/uuid';
+import { t } from '@/lib/i18n';
+import {
+  ClaudeLibraryLivingCanvas,
+  type ClaudeAnchorId,
+  type ClaudeLibraryHandle,
+} from '@/components/sanctuary/ClaudeLibraryLivingCanvas';
+import { LibraryWindowCanvas } from '@/components/sanctuary/LibraryWindowCanvas';
+import { LibraryAtmosphereCanvas } from '@/components/sanctuary/LibraryAtmosphereCanvas';
+import { LibraryClockwork } from '@/components/sanctuary/LibraryClockwork';
+import { LibraryHudWidgets } from '@/components/sanctuary/LibraryHudWidgets';
+import { ReadingRoomCanvas } from '@/components/sanctuary/ReadingRoomCanvas';
+import { UnderwaterWindow } from '@/components/sanctuary/UnderwaterWindow';
+import { TideRoomParticles } from '@/components/sanctuary/TideRoomParticles';
+import { TideMirrorWidget } from '@/components/sanctuary/TideMirrorWidget';
+import { WhaleLivingCanvas, type WhaleAnchorId } from '@/components/sanctuary/WhaleLivingCanvas';
+import { CompanionDrawer } from '@/components/CompanionDrawer';
+import { MusicConsolePopup } from '@/components/MusicDeck';
+
+const CLAUDE_HOTSPOTS: ReadonlyArray<{
+  id: ClaudeAnchorId;
+  left: number;
+  top: number;
+  w: number;
+  h: number;
+  label: string;
+}> = [
+  { id: 'desk',    left: 192, top: 325, w: 185, h: 195, label: 'Sit at the writing desk' },
+  { id: 'window',  left: 550, top: 265, w: 175, h: 195, label: 'Stand by the courtyard arch' },
+  { id: 'gallery', left: 745, top: 325, w: 215, h: 190, label: 'Read in the marble gallery' },
+];
+
+const WHALE_HOTSPOTS: ReadonlyArray<{
+  id: WhaleAnchorId;
+  left: number;
+  top: number;
+  w: number;
+  h: number;
+  label: string;
+}> = [
+  { id: 'bed',   left: 340, top: 365, w: 170, h: 140, label: 'Sit on the bed' },
+  { id: 'prone', left: 175, top: 275, w: 215, h: 105, label: 'Lie on the bed' },
+  { id: 'stand', left: 700, top: 320, w: 270, h: 210, label: 'Stand by the window' },
+];
+
+export function SanctuaryView() {
+  const {
+    data,
+    setMode,
+    setSurface,
+    aiOpen,
+    setAiOpen,
+    setZenOpen,
+    remainingMs,
+    startOrResumePomo,
+    pausePomo,
+    resetPomo,
+    toggleTaskDone,
+    addTask,
+    setSanctuaryScene,
+    updateSettings,
+    musicPlaying,
+    musicToggle,
+    musicStep,
+  } = useWorkbench();
+
+  const lang = data.settings.lang;
+  const scene = data.settings.sanctuaryScene;
+  const tk = dayKey();
+
+  const stageContainerRef = useRef<HTMLDivElement>(null);
+  const stageRectRef = useRef({ x: 0, y: 0, k: 1 });
+  const [stageStyle, setStageStyle] = useState({ x: 0, y: 0, k: 1 });
+
+  const claudeRef = useRef<ClaudeLibraryHandle>(null);
+  const whalePointerRef = useRef({ x: 512, y: 286, active: false });
+  const irisRef = useRef<HTMLCanvasElement>(null);
+  const [irisActive, setIrisActive] = useState(false);
+
+  const [speech, setSpeech] = useState<string | null>(null);
+  const speechTimerRef = useRef<number>(0);
+  const [hearts, setHearts] = useState<Array<{ id: string; x: number; y: number }>>([]);
+  const [clockNow, setClockNow] = useState(() => new Date());
+  const [whaleAnchor, setWhaleAnchor] = useState<WhaleAnchorId>('bed');
+  const [claudeAnchor, setClaudeAnchor] = useState<ClaudeAnchorId>('desk');
+  const musicPillRef = useRef<HTMLDivElement>(null);
+  const [musicPopupOpen, setMusicPopupOpen] = useState(false);
+
+  // Responsive stage fitting inside the available viewport
+  useEffect(() => {
+    const fit = () => {
+      const box = stageContainerRef.current;
+      if (!box) return;
+      const vw = box.clientWidth;
+      const vh = box.clientHeight;
+      const k = Math.min(vw / 1024, vh / 572);
+      const x = (vw - 1024 * k) / 2;
+      const y = (vh - 572 * k) / 2;
+      stageRectRef.current = { x: box.getBoundingClientRect().left + x, y: box.getBoundingClientRect().top + y, k };
+      setStageStyle({ x, y, k });
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    if (stageContainerRef.current) ro.observe(stageContainerRef.current);
+    window.addEventListener('resize', fit);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', fit);
+    };
+  }, [aiOpen]);
+
+  // Live wall clock tick
+  useEffect(() => {
+    const id = window.setInterval(() => setClockNow(new Date()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Ambient character auto-roaming in Tide Room every 5–10 minutes (resets on manual anchor switch)
+  useEffect(() => {
+    if (scene !== 'whale-bedroom' || !data.settings.autoRoamEnabled) return;
+    const minM = Math.max(1, Math.min(60, data.settings.autoRoamMinMinutes || 5));
+    const maxM = Math.max(minM, Math.min(120, data.settings.autoRoamMaxMinutes || 10));
+    const anchors: WhaleAnchorId[] = ['bed', 'prone', 'stand'];
+    let timerId = 0;
+
+    const schedule = (ms: number) => {
+      timerId = window.setTimeout(() => {
+        if (document.hidden) {
+          schedule(15_000);
+          return;
+        }
+        const choices = anchors.filter((a) => a !== whaleAnchor);
+        const next = choices[Math.floor(Math.random() * choices.length)];
+        if (next) setWhaleAnchor(next);
+      }, ms);
+    };
+
+    const delayMs = Math.round((minM + Math.random() * (maxM - minM)) * 60_000);
+    schedule(delayMs);
+
+    return () => window.clearTimeout(timerId);
+  }, [
+    scene,
+    whaleAnchor,
+    data.settings.autoRoamEnabled,
+    data.settings.autoRoamMinMinutes,
+    data.settings.autoRoamMaxMinutes,
+  ]);
+
+  // Ambient character auto-roaming in Claude's Library every 5–10 minutes (resets on manual anchor switch)
+  useEffect(() => {
+    if (scene !== 'claude-desk' || !data.settings.autoRoamEnabled) return;
+    const minM = Math.max(1, Math.min(60, data.settings.autoRoamMinMinutes || 5));
+    const maxM = Math.max(minM, Math.min(120, data.settings.autoRoamMaxMinutes || 10));
+    const anchors: ClaudeAnchorId[] = ['desk', 'window', 'gallery'];
+    let timerId = 0;
+
+    const schedule = (ms: number) => {
+      timerId = window.setTimeout(() => {
+        if (document.hidden) {
+          schedule(15_000);
+          return;
+        }
+        const choices = anchors.filter((a) => a !== claudeAnchor);
+        const next = choices[Math.floor(Math.random() * choices.length)];
+        if (next) setClaudeAnchor(next);
+      }, ms);
+    };
+
+    const delayMs = Math.round((minM + Math.random() * (maxM - minM)) * 60_000);
+    schedule(delayMs);
+
+    return () => window.clearTimeout(timerId);
+  }, [
+    scene,
+    claudeAnchor,
+    data.settings.autoRoamEnabled,
+    data.settings.autoRoamMinMinutes,
+    data.settings.autoRoamMaxMinutes,
+  ]);
+
+  const speak = useCallback((text: string) => {
+    setSpeech(text);
+    window.clearTimeout(speechTimerRef.current);
+    speechTimerRef.current = window.setTimeout(() => setSpeech(null), 5000);
+  }, []);
+
+  const spawnHeart = useCallback((x: number, y: number) => {
+    const id = newId();
+    setHearts((prev) => [...prev.slice(-10), { id, x, y }]);
+    window.setTimeout(() => setHearts((prev) => prev.filter((h) => h.id !== id)), 1300);
+  }, []);
+
+  // Brass clock-face iris transition between Claude's Library and Reading Room
+  const transitionWithIris = useCallback(
+    async (target: SanctuaryScene) => {
+      if (irisActive || target === scene) return;
+      if (target === 'whale-bedroom' || scene === 'whale-bedroom') {
+        setSanctuaryScene(target);
+        return;
+      }
+      setIrisActive(true);
+      const from: [number, number] = scene === 'claude-desk' ? [121, 176] : [207, 384];
+      const to: [number, number] = target === 'claude-reading' ? [207, 384] : [121, 176];
+
+      const cv = irisRef.current;
+      const g = cv?.getContext('2d');
+      const ROMAN = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
+
+      const drawIris = (cx: number, cy: number, r: number, rot: number) => {
+        if (!g) return;
+        g.setTransform(2, 0, 0, 2, 0, 0);
+        g.globalCompositeOperation = 'source-over';
+        g.clearRect(0, 0, 1024, 572);
+        g.fillStyle = '#140b06';
+        g.fillRect(0, 0, 1024, 572);
+        if (r <= 0) return;
+        g.globalCompositeOperation = 'destination-out';
+        g.beginPath();
+        g.arc(cx, cy, r, 0, Math.PI * 2);
+        g.fill();
+        g.globalCompositeOperation = 'source-over';
+        const grd = g.createRadialGradient(cx, cy, r, cx, cy, r + 26);
+        grd.addColorStop(0, 'rgba(255,214,140,0.95)');
+        grd.addColorStop(0.25, 'rgba(200,140,60,0.9)');
+        grd.addColorStop(1, 'rgba(60,30,10,0)');
+        g.fillStyle = grd;
+        g.beginPath();
+        g.arc(cx, cy, r + 26, 0, Math.PI * 2);
+        g.arc(cx, cy, r, 0, Math.PI * 2, true);
+        g.fill();
+        g.strokeStyle = '#ffe1a0';
+        g.lineWidth = 2;
+        g.beginPath();
+        g.arc(cx, cy, r + 1, 0, Math.PI * 2);
+        g.stroke();
+        g.save();
+        g.translate(cx, cy);
+        g.rotate(rot);
+        for (let i = 0; i < 60; i++) {
+          const a = (i / 60) * Math.PI * 2;
+          const big = i % 5 === 0;
+          g.strokeStyle = big ? '#3a1a08' : 'rgba(58,26,8,0.6)';
+          g.lineWidth = big ? 2 : 1;
+          g.beginPath();
+          g.moveTo(Math.sin(a) * (r + 3), -Math.cos(a) * (r + 3));
+          g.lineTo(Math.sin(a) * (r + (big ? 11 : 7)), -Math.cos(a) * (r + (big ? 11 : 7)));
+          g.stroke();
+        }
+        if (r > 40) {
+          g.fillStyle = '#ffdc96';
+          g.font = '700 12px IMFell, Georgia, serif';
+          g.textAlign = 'center';
+          g.textBaseline = 'middle';
+          for (let i = 0; i < 12; i++) {
+            const a = (i / 12) * Math.PI * 2;
+            g.fillText(ROMAN[i], Math.sin(a) * (r + 20), -Math.cos(a) * (r + 20));
+          }
+        }
+        g.restore();
+      };
+
+      const animate = (cx: number, cy: number, closing: boolean, ms: number, dir: number) =>
+        new Promise<void>((resolve) => {
+          const Rmax = Math.hypot(Math.max(cx, 1024 - cx), Math.max(cy, 572 - cy)) + 30;
+          const t0 = performance.now();
+          const step = (now: number) => {
+            const u = Math.min(1, (now - t0) / ms);
+            const e = closing ? 1 - Math.pow(1 - u, 3) : u * u * u;
+            const r = closing ? Rmax * (1 - e) : Rmax * e;
+            drawIris(cx, cy, r, ((dir * (now - t0)) / 1000) * (closing ? 3.2 : 2.2) * Math.PI);
+            if (u < 1) requestAnimationFrame(step);
+            else resolve();
+          };
+          requestAnimationFrame(step);
+        });
+
+      if (data.settings.soundEnabled) {
+        for (let i = 0; i < 5; i++) playClockTick(i * 0.11, i % 2 === 1);
+      }
+      await animate(from[0], from[1], true, 640, 1);
+      if (data.settings.soundEnabled) playIrisChime();
+      setSanctuaryScene(target);
+      await new Promise((r) => window.setTimeout(r, 150));
+      await animate(to[0], to[1], false, 780, -1);
+      setIrisActive(false);
+    },
+    [data.settings.soundEnabled, irisActive, scene, setSanctuaryScene],
+  );
+
+  const openTasks = data.tasks.filter((item) => item.status !== 'done' && item.status !== 'archived' && item.parentId === null);
+  const timeText = formatMMSS(remainingMs);
+  const pomoActive = data.pomo.status === 'running' || data.pomo.status === 'paused';
+  const pomoFrac = Math.max(0, Math.min(1, remainingMs / (data.pomo.plannedSec * 1000 || 1)));
+  const pomoIsBreak = data.pomo.phase !== 'focus';
+  const phaseShort =
+    data.pomo.status === 'paused'
+      ? t(lang, 'statusPaused')
+      : data.pomo.phase === 'focus'
+        ? data.pomo.status === 'idle'
+          ? t(lang, 'statusReady')
+          : t(lang, 'phaseFocus')
+        : t(lang, 'phaseShort');
+
+  const currentTrack = MUSIC_TRACKS[data.settings.music.trackIndex] ?? MUSIC_TRACKS[0];
+
+  return (
+    <div
+      className="flex h-full w-full overflow-hidden"
+      style={{
+        background: 'var(--sanctuary-backdrop)',
+        paddingTop: 'env(safe-area-inset-top)',
+        paddingBottom: 'env(safe-area-inset-bottom)',
+      }}
+    >
+      <div
+        ref={stageContainerRef}
+        className="relative flex-1 overflow-hidden"
+        onPointerMove={(e) => {
+          const st = stageRectRef.current;
+          const sx = (e.clientX - st.x) / st.k;
+          const sy = (e.clientY - st.y) / st.k;
+          whalePointerRef.current = { x: sx, y: sy, active: true };
+        }}
+        onPointerLeave={() => {
+          whalePointerRef.current.active = false;
+        }}
+      >
+        {/* Top Floating Architectural Glass Sanctuary Bar */}
+        <div className="pointer-events-none absolute inset-x-4 top-3.5 z-30 flex flex-wrap items-center justify-between gap-2">
+          <div className="pointer-events-auto flex items-center gap-2">
+            <button
+              onClick={() => setMode('atelier')}
+              className="group flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold backdrop-blur-xl transition-all hover:border-[var(--accent-brass)] cursor-pointer"
+              style={{
+                background: 'var(--sanctuary-glass)',
+                borderColor: 'var(--sanctuary-border)',
+                color: 'var(--sanctuary-ink)',
+                boxShadow: 'var(--shadow-card)',
+              }}
+            >
+              <ArrowLeft
+                className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5"
+                style={{ color: 'var(--accent-brass)' }}
+              />
+              {t(lang, 'returnAtelier')}
+            </button>
+
+            {/* Scene Switcher — Walking between rooms transitions the entire app palette */}
+            <div
+              className="flex items-center gap-0.5 rounded-xl border p-1 text-xs backdrop-blur-xl"
+              style={{
+                background: 'var(--sanctuary-glass)',
+                borderColor: 'var(--sanctuary-border)',
+                boxShadow: 'var(--shadow-card)',
+              }}
+            >
+              {(
+                [
+                  ['claude-desk', t(lang, 'sceneClaudeDesk'), <Sparkles key="1" className="h-3 w-3" />, '#e5aa3b', null],
+                  ['claude-reading', t(lang, 'sceneClaudeReading'), <BookOpen key="2" className="h-3 w-3" />, '#e5aa3b', null],
+                  ['whale-bedroom', t(lang, 'sceneWhaleBedroom'), <Waves key="4" className="h-3 w-3" />, '#54c8ec', '#f0a04b'],
+                ] as const
+              ).map(([id, label, icon, swatch, secondarySwatch]) => {
+                const active = scene === id;
+                return (
+                  <button
+                    key={id}
+                    onClick={() => void transitionWithIris(id)}
+                    className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-medium transition-all cursor-pointer ${
+                      active ? 'atelier-btn-primary' : 'hover:bg-white/5'
+                    }`}
+                    style={
+                      active
+                        ? undefined
+                        : {
+                            background: 'transparent',
+                            color: 'var(--sanctuary-ink-muted)',
+                          }
+                    }
+                  >
+                    <span className="flex items-center -space-x-0.5" aria-hidden="true">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{
+                          background: active ? 'var(--ink-on-accent)' : swatch,
+                          opacity: active ? 0.8 : 0.9,
+                        }}
+                      />
+                      {secondarySwatch && (
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{
+                            background: active ? 'var(--accent-lantern)' : secondarySwatch,
+                          }}
+                        />
+                      )}
+                    </span>
+                    {icon}
+                    <span className="hidden sm:inline">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="pointer-events-auto flex items-center gap-2">
+            {/* Compact Lofi Pill — click track title or list button to open full Music Console popup */}
+            <div
+              ref={musicPillRef}
+              className="hidden items-center gap-1 rounded-xl border px-2 py-1.5 text-xs backdrop-blur-xl transition-colors md:flex"
+              style={{
+                background: 'var(--sanctuary-glass)',
+                borderColor: musicPopupOpen ? 'var(--accent-brass)' : 'var(--sanctuary-border)',
+                color: 'var(--sanctuary-ink)',
+                boxShadow: 'var(--shadow-card)',
+              }}
+            >
+              <button
+                onClick={musicToggle}
+                className="rounded-md p-1 transition-colors hover:bg-[var(--bg-subtle)] cursor-pointer"
+                title={musicPlaying ? (lang === 'zh' ? '暂停' : 'Pause') : lang === 'zh' ? '播放' : 'Play'}
+              >
+                {musicPlaying ? (
+                  <Pause className="h-3.5 w-3.5" style={{ color: 'var(--accent-brass)' }} />
+                ) : (
+                  <Play className="h-3.5 w-3.5" style={{ color: 'var(--accent-brass)' }} />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMusicPopupOpen((v) => !v)}
+                aria-expanded={musicPopupOpen}
+                aria-haspopup="dialog"
+                className="group flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 transition-colors hover:bg-[var(--bg-subtle)] cursor-pointer"
+                title={lang === 'zh' ? '点击切换曲目 / 随机播放 / 调音量' : 'Open music playlist & controls'}
+              >
+                <Disc3
+                  className={`h-3.5 w-3.5 shrink-0 ${musicPlaying ? 'animate-spin' : ''}`}
+                  style={{ color: 'var(--accent-brass)', animationDuration: '6s' }}
+                />
+                <span className="max-w-[130px] truncate text-[11px] font-medium transition-colors group-hover:text-[var(--accent-brass-bright)]">
+                  {lang === 'zh' ? currentTrack.zh : currentTrack.title}
+                </span>
+                <ListMusic
+                  className="h-3 w-3 shrink-0 opacity-75 transition-opacity group-hover:opacity-100"
+                  style={{ color: musicPopupOpen ? 'var(--accent-brass-bright)' : 'var(--sanctuary-ink-muted)' }}
+                />
+              </button>
+              <button
+                onClick={() => musicStep(1)}
+                className="rounded-md p-1 transition-colors hover:bg-[var(--bg-subtle)] cursor-pointer"
+                style={{ color: 'var(--sanctuary-ink-muted)' }}
+                title={lang === 'zh' ? '下一首' : 'Next'}
+              >
+                <SkipForward className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <MusicConsolePopup
+              open={musicPopupOpen}
+              onClose={() => setMusicPopupOpen(false)}
+              anchorRef={musicPillRef}
+              placement="below-right"
+            />
+
+            {/* Zen Focus trigger */}
+            <button
+              onClick={() => setZenOpen(true)}
+              className="flex items-center gap-1.5 rounded-xl border px-3 py-2 font-mono-num text-xs font-semibold backdrop-blur-xl transition-all hover:border-[var(--accent-brass)] cursor-pointer"
+              style={{
+                background: 'var(--sanctuary-glass)',
+                borderColor: 'var(--sanctuary-border)',
+                color: 'var(--accent-brass-bright)',
+                boxShadow: 'var(--shadow-card)',
+              }}
+              title={t(lang, 'btnZen')}
+            >
+              <span>{timeText}</span>
+              <Maximize2 className="h-3 w-3 opacity-80" />
+            </button>
+
+            {/* Dark / Light quick toggle */}
+            <button
+              onClick={() => updateSettings({ theme: data.settings.theme === 'dark' ? 'light' : 'dark' })}
+              className="rounded-xl border p-2 backdrop-blur-xl transition-all hover:border-[var(--accent-brass)] cursor-pointer"
+              style={{
+                background: 'var(--sanctuary-glass)',
+                borderColor: 'var(--sanctuary-border)',
+                color: 'var(--sanctuary-ink)',
+                boxShadow: 'var(--shadow-card)',
+              }}
+              title="Toggle dark / light lighting"
+            >
+              {data.settings.theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+            </button>
+
+            {/* Toggle AI Drawer */}
+            <button
+              onClick={() => setAiOpen((v) => !v)}
+              className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold backdrop-blur-xl transition-all cursor-pointer ${
+                aiOpen ? 'atelier-btn-primary border-transparent' : 'hover:border-[var(--accent-brass)]'
+              }`}
+              style={
+                aiOpen
+                  ? undefined
+                  : {
+                      background: 'var(--sanctuary-glass)',
+                      borderColor: 'var(--sanctuary-border)',
+                      color: 'var(--sanctuary-ink)',
+                      boxShadow: 'var(--shadow-card)',
+                    }
+              }
+            >
+              <MessageSquare className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{t(lang, 'aiHeading')}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Scaled 1024×572 Scenic Stage */}
+        <div
+          data-sanctuary-stage="true"
+          className="absolute left-0 top-0 h-[572px] w-[1024px] origin-top-left overflow-hidden"
+          style={{
+            transform: `translate(${stageStyle.x}px, ${stageStyle.y}px) scale(${stageStyle.k})`,
+            boxShadow: 'var(--sanctuary-frame-shadow)',
+          }}
+        >
+          {/* SCENE 1: CLAUDE'S GOTHIC LIBRARY DESK */}
+          {scene === 'claude-desk' && (
+            <div className="relative h-[572px] w-[1024px] overflow-hidden bg-[#f2e8d4]">
+              {/* Layer 1: Animated 11 AM Sunlit Courtyard Sky, Drifting Clouds & Birds */}
+              <LibraryWindowCanvas left={556} top={14} width={264} height={252} speed={1} />
+
+              {/* Layer 2: 2x HD Library C Rotunda Foreground Mask (sky panes transparent, mullions/columns crisp) */}
+              <img
+                src="/assets/scenes/claude/library_fg_mask.png"
+                alt="Claude's Imperial Rotunda Library"
+                className="pointer-events-none absolute inset-0 h-full w-full select-none"
+                draggable={false}
+              />
+
+              {/* Layer 3: Left-Pier Gilded Astronomical Wall Clock (real-time hands, turning gears, Reading Room iris portal) */}
+              <LibraryClockwork
+                clockNow={clockNow}
+                lang={lang}
+                onEnterReadingRoom={() => void transitionWithIris('claude-reading')}
+              />
+
+              {/* Layer 4: Anchor-Switching Hotspots (Desk Seated / Courtyard Arch / Marble Gallery) */}
+              {CLAUDE_HOTSPOTS.map((h) => (
+                <button
+                  key={h.id}
+                  type="button"
+                  onClick={() => setClaudeAnchor(h.id)}
+                  className="absolute z-10 cursor-pointer rounded-xl transition-colors hover:bg-[#fff6dc]/15"
+                  style={{ left: h.left, top: h.top, width: h.w, height: h.h }}
+                  aria-label={h.label}
+                />
+              ))}
+
+              {/* Layer 5: 3-Anchor HD Live2D Claude Rig (exact bangs-in-front blink, pointer tracking, pat/book reactions) */}
+              <ClaudeLibraryLivingCanvas
+                ref={claudeRef}
+                anchor={claudeAnchor}
+                lang={lang}
+                pointerRef={whalePointerRef}
+                onSpeak={speak}
+                onSpawnHeart={spawnHeart}
+              />
+
+              {/* Layer 6: Diagonal Morning Sunbeams, Twinkling Golden Dust Motes & Teacup Steam */}
+              <div className="pointer-events-none absolute inset-0 z-[24]">
+                <LibraryAtmosphereCanvas width={1024} height={572} speed={1} />
+              </div>
+
+              {/* Layer 7: Scheme 2 Diegetic Widgets (Left-Pier Brass Pomodoro + Desk Bell + Ivory-Parchment Todo & Calendar Folios) */}
+              <LibraryHudWidgets
+                lang={lang}
+                todayKey={tk}
+                pomo={data.pomo}
+                remainingMs={remainingMs}
+                timeText={timeText}
+                phaseShort={phaseShort}
+                totalRounds={data.settings.rounds}
+                openTasks={openTasks}
+                events={data.events}
+                hideRightFolio={claudeAnchor === 'gallery'}
+                onStartOrResumePomo={startOrResumePomo}
+                onPausePomo={pausePomo}
+                onResetPomo={resetPomo}
+                onOpenZen={() => setZenOpen(true)}
+                onToggleTaskDone={toggleTaskDone}
+                onAddTask={(title) => addTask({ title, due: tk, priority: 1 })}
+                onOpenTasks={() => {
+                  setMode('atelier');
+                  setSurface('tasks');
+                }}
+                onOpenCalendar={() => {
+                  setMode('atelier');
+                  setSurface('calendar');
+                }}
+                onRingBell={() => {
+                  claudeRef.current?.happy(1800);
+                  speak(
+                    lang === 'zh'
+                      ? '听见黄铜铃声了，有什么安排直接吩咐吧。'
+                      : 'You rang the brass bell? Ready whenever you are.',
+                  );
+                }}
+                onReact={(text, heart) => {
+                  speak(text);
+                  if (heart) {
+                    claudeRef.current?.happy(1600);
+                    const hx = claudeAnchor === 'gallery' ? 844 : claudeAnchor === 'window' ? 654 : 304;
+                    const hy = claudeAnchor === 'gallery' ? 236 : claudeAnchor === 'window' ? 214 : 254;
+                    spawnHeart(hx, hy);
+                  } else {
+                    claudeRef.current?.nod();
+                  }
+                }}
+              />
+
+              {/* Floating Hearts on Head-Pat */}
+              {hearts.map((h) => (
+                <span
+                  key={h.id}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute z-30 text-base text-[#e67c68] drop-shadow"
+                  style={{
+                    left: h.x,
+                    top: h.y,
+                    animation: 'heartFloat 1.25s ease-out forwards',
+                  }}
+                >
+                  ♥
+                </span>
+              ))}
+
+              {/* Warm Ivory-Parchment Speech Bubble */}
+              {speech && (
+                <div
+                  onClick={() => setAiOpen(true)}
+                  className="pointer-events-auto absolute left-1/2 top-16 z-30 -translate-x-1/2 cursor-pointer rounded-xl border px-4 py-2 text-xs shadow-lg backdrop-blur-md animate-fade-up"
+                  style={{
+                    background: 'rgba(252, 246, 234, 0.92)',
+                    borderColor: 'rgba(176, 134, 62, 0.58)',
+                    color: '#2e1b0e',
+                  }}
+                >
+                  {speech}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* SCENE 2: CLAUDE'S READING ROOM */}
+          {scene === 'claude-reading' && (
+            <ReadingRoomCanvas
+              lang={lang}
+              timeText={timeText}
+              phaseText={phaseShort}
+              onReturnDesk={() => void transitionWithIris('claude-desk')}
+            />
+          )}
+
+
+          {/* SCENE 4: WHALE'S TIDE ROOM */}
+          {scene === 'whale-bedroom' && (
+            <div className="relative h-[572px] w-[1024px] overflow-hidden bg-[#07131e]">
+              {/* Layer 1: Hybrid 2.5D Painterly Underwater Window Animation */}
+              <UnderwaterWindow
+                layersBasePath="/assets/scenes/whale/window_layers"
+                cx={656}
+                cy={186.5}
+                size={340}
+                speed={1}
+              />
+              {/* Layer 1.5: Diegetic Glass-Etched Porthole Timer (behind bevel & brass lamp, bathed in room + underwater lighting) */}
+              <div
+                aria-hidden={!pomoActive}
+                className="pointer-events-none absolute overflow-hidden rounded-full transition-opacity duration-[900ms] ease-out"
+                style={{
+                  left: 656 - 170,
+                  top: 186.5 - 170,
+                  width: 340,
+                  height: 340,
+                  opacity: pomoActive ? (data.pomo.status === 'paused' ? 0.52 : 1) : 0,
+                }}
+              >
+                {/* Warm left-side paper lantern spill + lower-right brass lamp bounce across the glass */}
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    background:
+                      'radial-gradient(ellipse 56% 42% at 24% 28%, rgba(252, 206, 138, 0.14), transparent 72%), radial-gradient(ellipse 46% 36% at 62% 84%, rgba(244, 178, 92, 0.11), transparent 70%)',
+                    mixBlendMode: 'screen',
+                  }}
+                />
+                {/* Moving underwater caustic light band sweeping behind the etched digits */}
+                <div
+                  className="absolute"
+                  style={{
+                    left: 55,
+                    top: 38,
+                    width: 230,
+                    height: 86,
+                    background:
+                      'linear-gradient(108deg, transparent 15%, rgba(182, 236, 255, 0.22) 48%, rgba(255, 224, 172, 0.14) 64%, transparent 88%)',
+                    filter: 'blur(9px)',
+                    mixBlendMode: 'screen',
+                    animation: 'windowCausticSweep 7.5s ease-in-out infinite',
+                  }}
+                />
+                <svg
+                  viewBox="0 0 340 340"
+                  className="absolute inset-0 h-full w-full"
+                  style={{
+                    animation: data.pomo.status === 'running' ? 'windowTimerCaustic 7.5s ease-in-out infinite' : undefined,
+                  }}
+                >
+                  <defs>
+                    {/* Directional lighting gradient: left warm lantern spill -> center glacial sunbeam -> right deep pelagic shade */}
+                    <linearGradient id="tideGlassLit" x1="0%" y1="15%" x2="100%" y2="85%">
+                      <stop offset="0%" stopColor="#f8dfba" stopOpacity="0.92" />
+                      <stop offset="34%" stopColor="#e8f8ff" stopOpacity="0.96" />
+                      <stop offset="70%" stopColor={pomoIsBreak ? '#9cecd8' : '#a8e2fa'} stopOpacity="0.86" />
+                      <stop offset="100%" stopColor="#5e9ebb" stopOpacity="0.68" />
+                    </linearGradient>
+                    {/* Recessed glass rim progress gradient */}
+                    <linearGradient id="tideRimArc" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#f5cfa0" stopOpacity="0.72" />
+                      <stop offset="45%" stopColor={pomoIsBreak ? '#7ae4ca' : '#8ee4ff'} stopOpacity="0.82" />
+                      <stop offset="100%" stopColor="#468bb0" stopOpacity="0.42" />
+                    </linearGradient>
+                    <filter id="tideGlassDepth" x="-20%" y="-20%" width="140%" height="140%">
+                      <feDropShadow dx="0.8" dy="1.8" stdDeviation="2.2" floodColor="#030d19" floodOpacity="0.62" />
+                      <feDropShadow dx="0" dy="0" stdDeviation="3.5" floodColor={pomoIsBreak ? '#6ee6c8' : '#8ae0ff'} floodOpacity="0.28" />
+                    </filter>
+                  </defs>
+
+                  {/* Hairline progress arc etched around the inner glass perimeter */}
+                  <circle
+                    cx="170"
+                    cy="170"
+                    r="160"
+                    fill="none"
+                    stroke="rgba(165, 224, 248, 0.12)"
+                    strokeWidth="1.4"
+                  />
+                  <circle
+                    cx="170"
+                    cy="170"
+                    r="160"
+                    fill="none"
+                    stroke="url(#tideRimArc)"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    strokeDasharray={`${(pomoFrac * 2 * Math.PI * 160).toFixed(1)} ${(2 * Math.PI * 160).toFixed(1)}`}
+                    transform="rotate(-90 170 170)"
+                    style={{ transition: 'stroke-dasharray 300ms linear' }}
+                  />
+
+                  {/* Diegetic etched glass readout in upper sunlit water zone (above whale & jellyfish) */}
+                  <g filter="url(#tideGlassDepth)" style={{ mixBlendMode: 'screen' }}>
+                    <text
+                      x="170"
+                      y="96"
+                      textAnchor="middle"
+                      fill="url(#tideGlassLit)"
+                      style={{
+                        fontFamily: 'var(--font-mono)',
+                        fontVariantNumeric: 'tabular-nums lining-nums',
+                        fontSize: '40px',
+                        fontWeight: 500,
+                        letterSpacing: '0.07em',
+                      }}
+                    >
+                      {timeText}
+                    </text>
+                    <line
+                      x1="126"
+                      y1="106"
+                      x2="214"
+                      y2="106"
+                      stroke="url(#tideGlassLit)"
+                      strokeOpacity="0.28"
+                      strokeWidth="0.8"
+                    />
+                    <text
+                      x="170"
+                      y="121"
+                      textAnchor="middle"
+                      fill="url(#tideGlassLit)"
+                      fillOpacity="0.78"
+                      style={{
+                        fontFamily: 'var(--font-sans)',
+                        fontSize: '8.5px',
+                        fontWeight: 600,
+                        letterSpacing: '0.28em',
+                        textTransform: 'uppercase',
+                      }}
+                    >
+                      {phaseShort} · {data.pomo.round}/{data.settings.rounds}
+                    </text>
+                  </g>
+                </svg>
+              </div>
+              {/* Layer 2: Bedroom foreground mask (preserves room, window bevel, and brass floor lamp in front of glass) */}
+              <img
+                src="/assets/scenes/whale/bedroom_fg_mask.png"
+                alt="Tide Room"
+                className="pointer-events-none absolute inset-0 h-full w-full select-none"
+                draggable={false}
+              />
+              {/* Subtle breathing caustic reflection on the left concrete window bevel */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute"
+                style={{
+                  left: 458,
+                  top: 18,
+                  width: 130,
+                  height: 340,
+                  background:
+                    'radial-gradient(ellipse at 38% 48%, rgba(125, 215, 245, 0.12) 0%, rgba(52, 148, 190, 0.04) 45%, rgba(0, 0, 0, 0) 75%)',
+                  mixBlendMode: 'screen',
+                  animation: 'bevelPulse 7.5s ease-in-out infinite',
+                }}
+              />
+              {/* Layer 3: Anchor-switching hotspots (inactive anchors switch pose; clicking the character pats/interacts) */}
+              {WHALE_HOTSPOTS.map((h) => (
+                <button
+                  key={h.id}
+                  onClick={() => setWhaleAnchor(h.id)}
+                  className="absolute z-10 cursor-pointer rounded-lg hover:bg-white/5"
+                  style={{ left: h.left, top: h.top, width: h.w, height: h.h }}
+                  aria-label={h.label}
+                />
+              ))}
+              {/* Layer 4: Right-wall Recessed Interactive Tide Mirror (Calendar ⇄ Pomodoro + Todo) — BEHIND character */}
+              <TideMirrorWidget
+                lang={lang}
+                todayKey={tk}
+                clockNow={clockNow}
+                pomo={data.pomo}
+                remainingMs={remainingMs}
+                timeText={timeText}
+                phaseShort={phaseShort}
+                totalRounds={data.settings.rounds}
+                openTasks={openTasks}
+                events={data.events}
+                whaleStanding={whaleAnchor === 'stand'}
+                onStartOrResumePomo={startOrResumePomo}
+                onPausePomo={pausePomo}
+                onResetPomo={resetPomo}
+                onOpenZen={() => setZenOpen(true)}
+                onToggleTaskDone={toggleTaskDone}
+                onAddTask={(title) => addTask({ title, due: tk, priority: 1 })}
+                onOpenTasks={() => {
+                  setMode('atelier');
+                  setSurface('tasks');
+                }}
+                onOpenCalendar={() => {
+                  setMode('atelier');
+                  setSurface('calendar');
+                }}
+                onReact={(text, heart) => {
+                  speak(text);
+                  if (heart) {
+                    const hx = whaleAnchor === 'stand' ? 825 : whaleAnchor === 'prone' ? 286 : 396;
+                    const hy = whaleAnchor === 'stand' ? 216 : whaleAnchor === 'prone' ? 292 : 272;
+                    spawnHeart(hx, hy);
+                  }
+                }}
+              />
+              {/* Layer 5: Living multi-part animated whale-girl rig (always IN FRONT of wall mirror!) */}
+              <WhaleLivingCanvas
+                anchor={whaleAnchor}
+                lang={lang}
+                pointerRef={whalePointerRef}
+                onSpeak={speak}
+                onSpawnHeart={spawnHeart}
+              />
+              {/* Layer 6: Ambient floating air particles & warm lamp breath */}
+              <div className="pointer-events-none absolute inset-0 z-[25]">
+                <TideRoomParticles width={1024} height={572} speed={1} />
+              </div>
+              {/* Floating Hearts on head pat */}
+              {hearts.map((h) => (
+                <span
+                  key={h.id}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute z-30 text-base text-pink-300 drop-shadow"
+                  style={{
+                    left: h.x,
+                    top: h.y,
+                    animation: 'heartFloat 1.25s ease-out forwards',
+                  }}
+                >
+                  ♥
+                </span>
+              ))}
+              {/* Speech Bubble */}
+              {speech && (
+                <div
+                  className="pointer-events-none absolute left-1/2 top-16 z-30 -translate-x-1/2 rounded-xl border px-4 py-2 text-xs backdrop-blur-md animate-fade-up"
+                  style={{
+                    background: 'rgba(10, 24, 38, 0.86)',
+                    borderColor: 'rgba(120, 200, 232, 0.42)',
+                    color: '#e6f5ff',
+                  }}
+                >
+                  {speech}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Clock Iris Overlay Canvas */}
+          <canvas
+            ref={irisRef}
+            width={2048}
+            height={1144}
+            className={`pointer-events-none absolute inset-0 z-40 h-[572px] w-[1024px] ${irisActive ? 'block' : 'hidden'}`}
+          />
+        </div>
+      </div>
+
+      {/* Shared Companion AI Drawer can be opened seamlessly in Sanctuary Mode too */}
+      <CompanionDrawer />
+    </div>
+  );
+}

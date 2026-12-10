@@ -1,0 +1,5 @@
+# One line-ending convention on every OS. The repo is edited from Windows and
+# from Linux agent sandboxes; without this, CRLF churn shows up as phantom diffs.
+* text=auto eol=lf
+*.ico binary
+*.png binary

@@ -1,0 +1,813 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@font-face {
+  font-family: 'IMFell';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/assets/fonts/imfell-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IMFell';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/assets/fonts/imfell-italic.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Fraktur';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/assets/fonts/fraktur-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'PS2P';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/assets/fonts/ps2p-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'VT323';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/assets/fonts/vt323-normal.woff2') format('woff2');
+}
+
+/* ==========================================================================
+   ATELIER DESIGN SYSTEM — FOUR MUSEUM-GRADE ROOM THEMES
+   Two palettes × two lighting modes (all body text verified >= 4.5:1 WCAG AA):
+
+   CLAUDE PALETTE (claude-desk, claude-reading):
+   1. Obsidian Reliquary   [data-palette="claude"][data-theme="dark"]
+      True obsidian shadows, cool limestone secondary ink, specular polished brass.
+   2. Limestone & Folio    [data-palette="claude"][data-theme="light"]
+      Bleached architectural limestone, iron-gall charcoal ink, burnished bronze.
+
+   WHALE PALETTE (whale-bedroom):
+   3. Bathyal Nocturne     [data-palette="whale"][data-theme="dark"]
+      Deep pelagic navy-concrete, luminous glacial cyan, pearl white, single lantern amber.
+   4. Glacial Pearl        [data-palette="whale"][data-theme="light"]
+      Sea-mist frost, abyssal slate ink, deep fjord cyan, distant warm lantern beacon.
+   ========================================================================== */
+
+:root,
+[data-theme="dark"],
+[data-palette="claude"][data-theme="dark"] {
+  --bg-canvas: #0a090b;
+  --bg-elevated: #111013;
+  --bg-surface: #18161b;
+  --bg-surface-hover: #221f26;
+  --bg-subtle: rgba(255, 241, 214, 0.045);
+  --bg-glass: rgba(15, 14, 17, 0.78);
+
+  --border-subtle: rgba(240, 224, 198, 0.09);
+  --border-default: rgba(235, 206, 155, 0.19);
+  --border-strong: rgba(229, 170, 59, 0.48);
+
+  --ink-primary: #f5efe4;
+  --ink-secondary: #bcb4a8;
+  --ink-muted: #968e84;
+
+  --accent-brass: #e5aa3b;
+  --accent-brass-bright: #ffe7a6;
+  --accent-brass-soft: rgba(229, 170, 59, 0.13);
+
+  --accent-vermilion: #ee6f5a;
+  --accent-vermilion-soft: rgba(238, 111, 90, 0.14);
+
+  --accent-sage: #72be8e;
+  --accent-sage-soft: rgba(114, 190, 142, 0.13);
+
+  --accent-abyss: #6cb8e6;
+  --accent-abyss-soft: rgba(108, 184, 230, 0.13);
+
+  --shadow-card:
+    0 1px 0 rgba(255, 244, 220, 0.05) inset,
+    0 1px 2px rgba(0, 0, 0, 0.55),
+    0 14px 36px -14px rgba(0, 0, 0, 0.72);
+  --shadow-float:
+    0 1px 0 rgba(255, 244, 220, 0.09) inset,
+    0 28px 72px -16px rgba(0, 0, 0, 0.88),
+    0 0 0 1px rgba(229, 170, 59, 0.22);
+
+  /* Extended craft tokens */
+  --ink-on-accent: #0c0906;
+  --ink-on-sage: #0a130d;
+  --surface-highlight: rgba(255, 242, 212, 0.075);
+  --btn-primary-bg: linear-gradient(180deg, #f6cc70 0%, #dfa032 56%, #c3841f 100%);
+  --btn-primary-shadow:
+    inset 0 1px 0 rgba(255, 251, 234, 0.65),
+    0 1px 2px rgba(0, 0, 0, 0.5),
+    0 8px 20px -6px rgba(229, 170, 59, 0.36);
+  --accent-glow: rgba(229, 170, 59, 0.42);
+  --sage-glow: rgba(114, 190, 142, 0.38);
+  --accent-lantern: #f5b94c;
+  --accent-lantern-soft: rgba(245, 185, 76, 0.14);
+
+  --sanctuary-backdrop: #070608;
+  --sanctuary-glass: rgba(14, 12, 15, 0.82);
+  --sanctuary-border: rgba(229, 170, 59, 0.28);
+  --sanctuary-ink: #f5efe4;
+  --sanctuary-ink-muted: #bcb4a8;
+  --sanctuary-frame-shadow:
+    0 0 0 1px rgba(229, 170, 59, 0.22),
+    0 32px 84px -16px rgba(0, 0, 0, 0.92),
+    0 0 90px -24px rgba(229, 170, 59, 0.18);
+  --zen-backdrop: radial-gradient(circle at 50% 38%, rgba(28, 22, 16, 0.95), rgba(8, 7, 9, 0.98) 72%);
+  --memo-margin-rule: rgba(238, 111, 90, 0.24);
+  --portrait-scrim-mid: rgba(17, 16, 19, 0.32);
+  --portrait-scrim-top: rgba(10, 9, 11, 0.2);
+
+  --font-display: 'IMFell', 'Songti SC', 'STSong', 'KaiTi', Georgia, serif;
+  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Code', 'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace;
+
+  color-scheme: dark;
+}
+
+[data-theme="light"],
+[data-palette="claude"][data-theme="light"] {
+  --bg-canvas: #f1eee7;
+  --bg-elevated: #faf8f4;
+  --bg-surface: #ffffff;
+  --bg-surface-hover: #ece7dc;
+  --bg-subtle: rgba(34, 28, 22, 0.045);
+  --bg-glass: rgba(250, 248, 244, 0.84);
+
+  --border-subtle: rgba(42, 34, 26, 0.095);
+  --border-default: rgba(42, 34, 26, 0.18);
+  --border-strong: rgba(138, 85, 8, 0.44);
+
+  --ink-primary: #181512;
+  --ink-secondary: #4b433b;
+  --ink-muted: #655c53;
+
+  --accent-brass: #8a5508;
+  --accent-brass-bright: #633c03;
+  --accent-brass-soft: rgba(138, 85, 8, 0.1);
+
+  --accent-vermilion: #b33020;
+  --accent-vermilion-soft: rgba(179, 48, 32, 0.1);
+
+  --accent-sage: #246844;
+  --accent-sage-soft: rgba(36, 104, 68, 0.1);
+
+  --accent-abyss: #185e8c;
+  --accent-abyss-soft: rgba(24, 94, 140, 0.1);
+
+  --shadow-card:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    0 1px 2px rgba(24, 21, 18, 0.05),
+    0 10px 28px -12px rgba(24, 21, 18, 0.11);
+  --shadow-float:
+    0 1px 0 rgba(255, 255, 255, 0.95) inset,
+    0 24px 64px -16px rgba(24, 21, 18, 0.22),
+    0 0 0 1px rgba(42, 34, 26, 0.13);
+
+  --ink-on-accent: #fffdf8;
+  --ink-on-sage: #f7fdf9;
+  --surface-highlight: rgba(255, 255, 255, 0.85);
+  --btn-primary-bg: linear-gradient(180deg, #9f6410 0%, #865107 62%, #6f4204 100%);
+  --btn-primary-shadow:
+    inset 0 1px 0 rgba(255, 236, 198, 0.35),
+    0 1px 2px rgba(24, 21, 18, 0.16),
+    0 8px 18px -6px rgba(138, 85, 8, 0.34);
+  --accent-glow: rgba(138, 85, 8, 0.28);
+  --sage-glow: rgba(36, 104, 68, 0.25);
+  --accent-lantern: #9e5f0c;
+  --accent-lantern-soft: rgba(158, 95, 12, 0.11);
+
+  --sanctuary-backdrop: #e6e1d7;
+  --sanctuary-glass: rgba(250, 248, 244, 0.88);
+  --sanctuary-border: rgba(42, 34, 26, 0.18);
+  --sanctuary-ink: #181512;
+  --sanctuary-ink-muted: #574e46;
+  --sanctuary-frame-shadow:
+    0 0 0 1px rgba(42, 34, 26, 0.18),
+    0 32px 80px -20px rgba(24, 21, 18, 0.35);
+  --zen-backdrop: radial-gradient(circle at 50% 38%, rgba(252, 250, 245, 0.96), rgba(235, 230, 220, 0.98) 74%);
+  --memo-margin-rule: rgba(179, 48, 32, 0.22);
+  --portrait-scrim-mid: rgba(250, 248, 244, 0.18);
+  --portrait-scrim-top: rgba(24, 21, 18, 0.14);
+
+  color-scheme: light;
+}
+
+/* WHALE PALETTE — DARK: Bathyal Nocturne */
+[data-palette="whale"][data-theme="dark"] {
+  --bg-canvas: #050b13;
+  --bg-elevated: #091320;
+  --bg-surface: #0f1d2f;
+  --bg-surface-hover: #162940;
+  --bg-subtle: rgba(158, 216, 246, 0.055);
+  --bg-glass: rgba(7, 16, 28, 0.8);
+
+  --border-subtle: rgba(162, 212, 240, 0.1);
+  --border-default: rgba(128, 198, 234, 0.2);
+  --border-strong: rgba(84, 200, 236, 0.48);
+
+  --ink-primary: #eef5fc;
+  --ink-secondary: #a2bad0;
+  --ink-muted: #859fb9;
+
+  /* Primary Whale Accent: Glacial Cyan */
+  --accent-brass: #54c8ec;
+  --accent-brass-bright: #c2f2ff;
+  --accent-brass-soft: rgba(84, 200, 236, 0.14);
+
+  /* Sole Warm Note: Lantern Amber */
+  --accent-vermilion: #f0a04b;
+  --accent-vermilion-soft: rgba(240, 160, 75, 0.14);
+
+  /* Cold Seafoam & Pelagic Cobalt */
+  --accent-sage: #4ec9b5;
+  --accent-sage-soft: rgba(78, 201, 181, 0.14);
+
+  --accent-abyss: #75a9f0;
+  --accent-abyss-soft: rgba(117, 169, 240, 0.14);
+
+  --shadow-card:
+    0 1px 0 rgba(180, 234, 255, 0.065) inset,
+    0 1px 2px rgba(2, 6, 12, 0.62),
+    0 16px 38px -14px rgba(1, 5, 11, 0.8);
+  --shadow-float:
+    0 1px 0 rgba(180, 234, 255, 0.1) inset,
+    0 28px 74px -16px rgba(1, 4, 10, 0.92),
+    0 0 0 1px rgba(84, 200, 236, 0.24);
+
+  --ink-on-accent: #04121c;
+  --ink-on-sage: #041512;
+  --surface-highlight: rgba(180, 234, 255, 0.085);
+  --btn-primary-bg: linear-gradient(180deg, #74daf8 0%, #44bee5 58%, #299ec6 100%);
+  --btn-primary-shadow:
+    inset 0 1px 0 rgba(235, 251, 255, 0.68),
+    0 1px 2px rgba(2, 8, 16, 0.55),
+    0 8px 22px -6px rgba(84, 200, 236, 0.36);
+  --accent-glow: rgba(84, 200, 236, 0.45);
+  --sage-glow: rgba(78, 201, 181, 0.38);
+  --accent-lantern: #f0a04b;
+  --accent-lantern-soft: rgba(240, 160, 75, 0.15);
+
+  --sanctuary-backdrop: #03080f;
+  --sanctuary-glass: rgba(8, 18, 30, 0.82);
+  --sanctuary-border: rgba(84, 200, 236, 0.28);
+  --sanctuary-ink: #eef5fc;
+  --sanctuary-ink-muted: #9ab5cd;
+  --sanctuary-frame-shadow:
+    0 0 0 1px rgba(84, 200, 236, 0.24),
+    0 32px 84px -16px rgba(1, 4, 10, 0.95),
+    0 0 100px -24px rgba(84, 200, 236, 0.2);
+  --zen-backdrop: radial-gradient(circle at 52% 36%, rgba(12, 28, 46, 0.95), rgba(3, 8, 15, 0.99) 74%);
+  --memo-margin-rule: rgba(84, 200, 236, 0.22);
+  --portrait-scrim-mid: rgba(9, 19, 32, 0.36);
+  --portrait-scrim-top: rgba(4, 10, 18, 0.22);
+
+  color-scheme: dark;
+}
+
+/* WHALE PALETTE — LIGHT: Glacial Pearl */
+[data-palette="whale"][data-theme="light"] {
+  --bg-canvas: #ebf1f6;
+  --bg-elevated: #f5f9fc;
+  --bg-surface: #ffffff;
+  --bg-surface-hover: #e3ecf4;
+  --bg-subtle: rgba(12, 34, 54, 0.045);
+  --bg-glass: rgba(245, 249, 252, 0.85);
+
+  --border-subtle: rgba(16, 44, 70, 0.095);
+  --border-default: rgba(16, 44, 70, 0.18);
+  --border-strong: rgba(8, 101, 136, 0.44);
+
+  --ink-primary: #0c1b2a;
+  --ink-secondary: #374f65;
+  --ink-muted: #4c6278;
+
+  /* Primary Whale Accent: Deep Glacial Fjord */
+  --accent-brass: #086588;
+  --accent-brass-bright: #054964;
+  --accent-brass-soft: rgba(8, 101, 136, 0.1);
+
+  /* Sole Warm Note: Burnished Lantern Amber */
+  --accent-vermilion: #9d4f06;
+  --accent-vermilion-soft: rgba(157, 79, 6, 0.1);
+
+  /* Cold Fjord Teal & Pelagic Cobalt */
+  --accent-sage: #136a5e;
+  --accent-sage-soft: rgba(19, 106, 94, 0.1);
+
+  --accent-abyss: #215092;
+  --accent-abyss-soft: rgba(33, 80, 146, 0.1);
+
+  --shadow-card:
+    0 1px 0 rgba(255, 255, 255, 0.92) inset,
+    0 1px 2px rgba(12, 27, 42, 0.05),
+    0 10px 28px -12px rgba(12, 27, 42, 0.11);
+  --shadow-float:
+    0 1px 0 rgba(255, 255, 255, 0.96) inset,
+    0 24px 64px -16px rgba(12, 27, 42, 0.22),
+    0 0 0 1px rgba(16, 44, 70, 0.14);
+
+  --ink-on-accent: #f6fbff;
+  --ink-on-sage: #f4fcfa;
+  --surface-highlight: rgba(255, 255, 255, 0.88);
+  --btn-primary-bg: linear-gradient(180deg, #0d79a0 0%, #086385 60%, #054e6b 100%);
+  --btn-primary-shadow:
+    inset 0 1px 0 rgba(214, 244, 255, 0.34),
+    0 1px 2px rgba(12, 27, 42, 0.16),
+    0 8px 18px -6px rgba(8, 101, 136, 0.32);
+  --accent-glow: rgba(8, 101, 136, 0.28);
+  --sage-glow: rgba(19, 106, 94, 0.26);
+  --accent-lantern: #9d4f06;
+  --accent-lantern-soft: rgba(157, 79, 6, 0.11);
+
+  --sanctuary-backdrop: #dce6ef;
+  --sanctuary-glass: rgba(245, 249, 252, 0.88);
+  --sanctuary-border: rgba(16, 44, 70, 0.18);
+  --sanctuary-ink: #0c1b2a;
+  --sanctuary-ink-muted: #465d73;
+  --sanctuary-frame-shadow:
+    0 0 0 1px rgba(16, 44, 70, 0.18),
+    0 32px 80px -20px rgba(12, 27, 42, 0.34);
+  --zen-backdrop: radial-gradient(circle at 52% 36%, rgba(246, 250, 253, 0.96), rgba(224, 234, 243, 0.98) 74%);
+  --memo-margin-rule: rgba(8, 101, 136, 0.22);
+  --portrait-scrim-mid: rgba(245, 249, 252, 0.2);
+  --portrait-scrim-top: rgba(12, 27, 42, 0.14);
+
+  color-scheme: light;
+}
+
+/* ==========================================================================
+   BASE & SELECTION
+   ========================================================================== */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+}
+
+#root {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+button,
+a,
+[role='button'] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Hover-only row actions on mouse devices; always tappable on iPad / touch */
+.atelier-hover-reveal {
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+.group:hover .atelier-hover-reveal,
+.group:focus-within .atelier-hover-reveal {
+  opacity: 1;
+}
+@media (hover: none), (pointer: coarse) {
+  .atelier-hover-reveal {
+    opacity: 0.85;
+  }
+}
+
+body {
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  overflow: hidden;
+}
+
+::selection {
+  background: var(--accent-brass-soft);
+  color: var(--ink-primary);
+}
+
+/* ==========================================================================
+   DELIBERATE ROOM-THRESHOLD PALETTE TRANSITION (850ms) & LIGHTING SHIFT (420ms)
+   Scoped to non-stage elements so hover/drag micro-interactions stay crisp
+   and the 1024x572 sanctuary stage / sprites are completely untouched.
+   ========================================================================== */
+
+html.palette-transitioning,
+html.palette-transitioning body,
+html.palette-transitioning :not([data-sanctuary-stage]):not([data-sanctuary-stage] *) {
+  transition-property: background-color, color, border-color, box-shadow, fill, stroke !important;
+  transition-duration: 850ms !important;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+html.theme-transitioning,
+html.theme-transitioning body,
+html.theme-transitioning :not([data-sanctuary-stage]):not([data-sanctuary-stage] *) {
+  transition-property: background-color, color, border-color, box-shadow, fill, stroke !important;
+  transition-duration: 420ms !important;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+/* Atmospheric room-threshold veil: a whisper of the destination room's light */
+.room-threshold-veil {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  opacity: 0;
+}
+
+html[data-palette-shift="claude"] .room-threshold-veil {
+  background:
+    radial-gradient(ellipse 75% 65% at 18% 12%, rgba(229, 170, 59, 0.22), transparent 65%),
+    radial-gradient(ellipse 80% 70% at 85% 90%, rgba(16, 12, 10, 0.26), transparent 70%);
+  animation: roomThresholdVeil 900ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+html[data-palette-shift="whale"] .room-threshold-veil {
+  background:
+    radial-gradient(ellipse 72% 66% at 82% 18%, rgba(84, 200, 236, 0.22), transparent 64%),
+    radial-gradient(ellipse 46% 42% at 14% 86%, rgba(240, 160, 75, 0.12), transparent 62%);
+  animation: roomThresholdVeil 900ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes roomThresholdVeil {
+  0% {
+    opacity: 0;
+  }
+  26% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.palette-transitioning,
+  html.palette-transitioning body,
+  html.palette-transitioning :not([data-sanctuary-stage]):not([data-sanctuary-stage] *) {
+    transition-duration: 120ms !important;
+  }
+  html[data-palette-shift] .room-threshold-veil {
+    animation: none;
+    opacity: 0;
+  }
+}
+
+/* ==========================================================================
+   ATMOSPHERIC AMBIENT LIGHTING & TACTILE GRAIN
+   ========================================================================== */
+
+.atelier-grain {
+  position: relative;
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(ellipse 58% 48% at 14% -6%, rgba(229, 170, 59, 0.11), transparent 62%),
+    radial-gradient(ellipse 48% 44% at 92% 106%, rgba(238, 111, 90, 0.055), transparent 60%);
+}
+
+[data-palette="claude"][data-theme="light"] .atelier-grain,
+[data-theme="light"] .atelier-grain {
+  background-image:
+    radial-gradient(ellipse 65% 50% at 14% -6%, rgba(255, 253, 248, 0.85), transparent 60%),
+    radial-gradient(ellipse 50% 44% at 88% 8%, rgba(180, 126, 40, 0.075), transparent 58%);
+}
+
+[data-palette="whale"][data-theme="dark"] .atelier-grain {
+  /* Porthole glacial light top-right + single distant warm lantern bottom-left */
+  background-image:
+    radial-gradient(ellipse 60% 52% at 86% -4%, rgba(84, 200, 236, 0.12), transparent 62%),
+    radial-gradient(ellipse 44% 40% at 10% 104%, rgba(240, 160, 75, 0.065), transparent 58%);
+}
+
+[data-palette="whale"][data-theme="light"] .atelier-grain {
+  /* Sea-mist luminescence top-right + faint warm beacon whisper bottom-left */
+  background-image:
+    radial-gradient(ellipse 62% 52% at 86% -4%, rgba(8, 101, 136, 0.085), transparent 62%),
+    radial-gradient(ellipse 42% 38% at 10% 104%, rgba(157, 79, 6, 0.048), transparent 56%);
+}
+
+/* Ultra-fine architectural paper/stone micro-grain */
+.atelier-grain::before {
+  content: '';
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  opacity: 0.028;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+}
+
+[data-theme="light"] .atelier-grain::before {
+  opacity: 0.032;
+}
+
+/* ==========================================================================
+   CRAFT COMPONENT PRIMITIVES
+   ========================================================================== */
+
+.atelier-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
+.atelier-card-interactive {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease,
+    box-shadow 220ms ease,
+    background-color 180ms ease;
+}
+
+.atelier-card-interactive:hover {
+  transform: translateY(-1.5px);
+  border-color: var(--border-default);
+}
+
+.atelier-card-interactive:active {
+  transform: translateY(0);
+}
+
+.atelier-btn-primary {
+  background: var(--btn-primary-bg, var(--accent-brass));
+  color: var(--ink-on-accent, #19110a);
+  box-shadow: var(--btn-primary-shadow, none);
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.atelier-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-0.5px);
+}
+
+.atelier-btn-primary:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.99);
+  filter: brightness(0.98);
+}
+
+.atelier-eyebrow {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+}
+
+/* Custom sleek volume / range input */
+input[type='range'].atelier-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: var(--border-subtle);
+  height: 3px;
+  border-radius: 999px;
+}
+
+input[type='range'].atelier-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: var(--accent-brass);
+  border: 1.5px solid var(--bg-elevated);
+  box-shadow: 0 0 0 1px var(--border-strong);
+  cursor: pointer;
+  transition: transform 140ms ease;
+}
+
+input[type='range'].atelier-range::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+}
+
+input[type='range'].atelier-range::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: var(--accent-brass);
+  border: 1.5px solid var(--bg-elevated);
+  cursor: pointer;
+}
+
+/* Custom slim scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-default);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+}
+
+/* ==========================================================================
+   TYPOGRAPHY UTILITIES
+   ========================================================================== */
+
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.015em;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* ==========================================================================
+   ANIMATIONS
+   ========================================================================== */
+
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pulseSoft {
+  0%, 100% {
+    opacity: 0.7;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+
+@keyframes floatBubble {
+  0% {
+    transform: translateY(0) translateX(0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.65;
+  }
+  85% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translateY(-180px) translateX(12px);
+    opacity: 0;
+  }
+}
+
+@keyframes flameFlicker {
+  0%, 100% { transform: scale(1, 1) translateY(0); opacity: 0.9; }
+  25% { transform: scale(0.88, 1.09) translateY(-1px); opacity: 1; }
+  55% { transform: scale(1.06, 0.94); opacity: 0.78; }
+  80% { transform: scale(0.94, 1.05) translateX(0.5px); opacity: 0.95; }
+}
+
+@keyframes heartFloat {
+  0% { transform: translateY(0) scale(0.6); opacity: 0; }
+  18% { opacity: 1; transform: translateY(-6px) scale(1.15); }
+  100% { transform: translateY(-38px) translateX(6px) scale(0.9); opacity: 0; }
+}
+
+@keyframes gearSpin {
+  to { transform: rotate(360deg); }
+}
+@keyframes gearSpinRev {
+  to { transform: rotate(-360deg); }
+}
+
+@keyframes whaleBreathe {
+  0%, 100% { transform: scaleY(1); }
+  50%      { transform: scaleY(1.012); }
+}
+
+@keyframes whaleLegLeft {
+  0%, 100% { transform: rotate(4deg); }
+  50%      { transform: rotate(-10deg); }
+}
+
+@keyframes whaleLegRight {
+  0%, 100% { transform: rotate(-13deg); }
+  50%      { transform: rotate(-1deg); }
+}
+
+@keyframes bevelPulse {
+  0%, 100% { opacity: 0.45; transform: translateY(0); }
+  50%      { opacity: 0.95; transform: translateY(-4px); }
+}
+
+/* Diegetic underwater caustic light breath for Tide Room window timer */
+@keyframes windowTimerCaustic {
+  0%, 100% {
+    opacity: 0.74;
+    filter: brightness(0.96) drop-shadow(0 0 8px rgba(132, 214, 248, 0.24));
+  }
+  50% {
+    opacity: 0.94;
+    filter: brightness(1.1) drop-shadow(0 0 14px rgba(164, 232, 255, 0.42));
+  }
+}
+
+@keyframes windowCausticSweep {
+  0%, 100% { transform: translateX(-16px) translateY(0px) rotate(-14deg); opacity: 0.22; }
+  50%      { transform: translateX(18px) translateY(-5px) rotate(-11deg); opacity: 0.42; }
+}
+
+@keyframes mirrorWake {
+  0%   { transform: translateY(-60px); opacity: 0.9; }
+  70%  { opacity: 0.65; }
+  100% { transform: translateY(360px); opacity: 0; }
+}
+
+@keyframes mirrorSheen {
+  0%, 100% { opacity: 0.55; transform: translateX(-6px); }
+  50%      { opacity: 0.95; transform: translateX(6px); }
+}
+
+.tide-mirror-scroll::-webkit-scrollbar {
+  width: 3px;
+}
+.tide-mirror-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.tide-mirror-scroll::-webkit-scrollbar-thumb {
+  background: rgba(126, 204, 232, 0.28);
+  border-radius: 999px;
+}
+
+.animate-fade-up {
+  animation: fadeSlideUp 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Ruled notebook texture with classic archival margin rule for Memo */
+.ruled-paper {
+  background-image:
+    linear-gradient(
+      to right,
+      transparent 0px,
+      transparent 44px,
+      var(--memo-margin-rule, rgba(223, 105, 79, 0.2)) 44px,
+      var(--memo-margin-rule, rgba(223, 105, 79, 0.2)) 45px,
+      transparent 45px
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 31px,
+      var(--border-subtle) 31px,
+      var(--border-subtle) 32px
+    );
+  background-attachment: local;
+  line-height: 32px;
+}
+
+/* Seven-segment SVG styling (inside Claude's 1024x572 stage) */
+.seg7 .on {
+  fill: #f2b464;
+  stroke: #6b3a12;
+  stroke-width: 0.6;
+}
+.seg7 .off {
+  fill: rgba(242, 180, 100, 0.14);
+}
+.seg7.lcd .on {
+  fill: #f3e2b8;
+  stroke: none;
+}
+.seg7.lcd .off {
+  fill: rgba(243, 226, 184, 0.08);
+}
