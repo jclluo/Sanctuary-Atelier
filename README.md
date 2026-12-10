@@ -30,6 +30,11 @@
   - **Bathyal Tide Room**: Deep-sea porthole animation, floating ambient particles, companion roaming, and an embedded **3D wall mirror widget** that sleeps cleanly into the wall and flips between Calendar, Pomodoro, and Tasks on demand.
 - **Bilingual UI & Adaptive Themes**: Instant English / Simplified Chinese toggle, Light & Dark lighting modes, and dual room palettes (*Claude Library* & *Whale Tide Room*).
 
+<p align="center">
+  <img src="docs/sanctuary-claude-desk.webp" width="49%" alt="Claude's sunlit rotunda library, with the focus timer and AI companion panel">
+  <img src="docs/sanctuary-claude-reading.webp" width="49%" alt="Claude's gothic reading room at candlelight">
+</p>
+
 ### 2. Scene Lofi Desk Console
 - Built-in persistent audio player with a live 8-bar Web Audio equalizer, **Fisher-Yates no-repeat shuffle** with previous-track history, **auto-play during Focus**, and floating console popups reachable from both the Atelier sidebar and the Sanctuary HUD.
 - One track ships with the repo - *Indigo Observatory* - so a fresh clone has sound out of the box.

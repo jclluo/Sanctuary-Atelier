@@ -30,6 +30,11 @@
   - **深海潮汐室（Tide Room）**：海底圆窗动态景深、漂浮微粒、角色自主漫游，以及嵌入右墙的 **3D 魔镜组件**（平时自然休眠融入墙面，唤起后可翻转切换日历、番茄钟与待办）。
 - **双语界面与多套氛围主题**：一键切换英文 / 简体中文、明暗光线，以及 *Claude 书斋* / *深海潮汐室* 两套房间配色。
 
+<p align="center">
+  <img src="docs/sanctuary-claude-desk.webp" width="49%" alt="Claude 的圆厅书房，右侧是专注计时与 AI 伙伴面板">
+  <img src="docs/sanctuary-claude-reading.webp" width="49%" alt="Claude 的烛光阅读室">
+</p>
+
 ### 2. 场景 Lofi 音乐台
 - 常驻播放器，带 8 段实时 Web Audio 频谱、**Fisher-Yates 不重复随机**（保留上一条历史）、**专注时自动播放**，以及 Atelier 侧栏和 Sanctuary 右上角均可调出的悬浮控制台。
 - 仓库里随附一首 *靛紫观星台（Indigo Observatory）*，fresh clone 下来直接有声音。
