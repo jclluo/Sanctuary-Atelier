@@ -1,3 +1,5 @@
+import { dayKey } from '@/lib/pomodoro';
+import { clock24 } from '@/lib/calendar';
 import { useEffect, useRef, useState } from 'react';
 import {
   Check,
@@ -18,10 +20,12 @@ import { t } from '@/lib/i18n';
 export function CompanionDrawer() {
   const {
     data,
+    focusStats,
     aiOpen,
     setAiOpen,
     aiBusy,
     ollamaOnline,
+    aiApiKeyConfigured,
     expression,
     triggerExpression,
     sendChat,
@@ -43,6 +47,9 @@ export function CompanionDrawer() {
   const compName = comp === 'claude' ? t(lang, 'companionClaude') : t(lang, 'companionDeepseek');
   const compRole = comp === 'claude' ? t(lang, 'companionClaudeRole') : t(lang, 'companionDeepseekRole');
   const portraitSrc = `/assets/portraits/${comp}/${expression}.jpg`;
+  const today = dayKey();
+  const due = data.tasks.filter(task => task.due === today && task.status !== 'done' && task.status !== 'archived').length;
+  const agenda = data.events.filter(event => event.date === today).length;
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -191,28 +198,7 @@ export function CompanionDrawer() {
           />
 
           {/* Top controls over portrait */}
-          <div className="absolute left-3 right-3 top-2.5 flex items-center justify-between">
-            <div
-              className="flex rounded-lg border p-0.5 backdrop-blur-md"
-              style={{ background: 'var(--sanctuary-glass)', borderColor: 'var(--sanctuary-border)' }}
-            >
-              {(['claude', 'deepseek'] as const).map((id) => (
-                <button
-                  key={id}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setCompanion(id);
-                  }}
-                  className="rounded-md px-2.5 py-1 text-[11px] font-medium transition-all cursor-pointer"
-                  style={{
-                    background: comp === id ? 'var(--accent-brass)' : 'transparent',
-                    color: comp === id ? 'var(--ink-on-accent)' : 'var(--sanctuary-ink)',
-                  }}
-                >
-                  {id === 'claude' ? 'Claude' : 'DeepSeek'}
-                </button>
-              ))}
-            </div>
+          <div className="absolute left-3 right-3 top-2.5 flex items-center justify-end">
 
             <div className="flex items-center gap-1">
               <button
@@ -241,7 +227,7 @@ export function CompanionDrawer() {
                   borderColor: 'var(--sanctuary-border)',
                   color: 'var(--sanctuary-ink)',
                 }}
-                aria-label="Close AI drawer"
+                aria-label={lang === 'zh' ? '关闭助手' : 'Close companion'}
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -270,11 +256,48 @@ export function CompanionDrawer() {
                 className="h-1.5 w-1.5 rounded-full"
                 style={{ background: ollamaOnline ? 'var(--accent-sage)' : 'var(--accent-brass)' }}
               />
-              {ollamaOnline ? t(lang, 'aiOllamaOnline') : t(lang, 'aiOllamaOffline')}
+              {data.settings.aiProvider === 'ollama'
+                ? ollamaOnline
+                  ? t(lang, 'aiOllamaOnline')
+                  : t(lang, 'aiOllamaOffline')
+                : aiApiKeyConfigured
+                  ? ollamaOnline
+                    ? data.settings.aiProvider === 'anthropic'
+                      ? 'Anthropic API'
+                      : data.settings.aiProvider === 'gemini'
+                        ? 'Gemini API'
+                        : 'OpenAI API'
+                    : lang === 'zh'
+                      ? 'API 离线'
+                      : 'API offline'
+                  : t(lang, 'aiApiKeyMissing')}
             </span>
           </div>
         </div>
-
+        <div className="companion-switch">
+            <div
+              className="flex rounded-lg border p-0.5 backdrop-blur-md"
+              style={{ background: 'var(--sanctuary-glass)', borderColor: 'var(--sanctuary-border)' }}
+            >
+              {(['claude', 'deepseek'] as const).map((id) => (
+                <button
+                  key={id}
+                  aria-pressed={comp === id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCompanion(id);
+                  }}
+                  className="rounded-md px-2.5 py-1 text-[11px] font-medium transition-all cursor-pointer"
+                  style={{
+                    background: comp === id ? 'var(--accent-brass)' : 'transparent',
+                    color: comp === id ? 'var(--ink-on-accent)' : 'var(--sanctuary-ink)',
+                  }}
+                >
+                  {id === 'claude' ? 'Claude' : 'DeepSeek'}
+                </button>
+              ))}
+            </div>
+        </div>
         {/* Sub-toolbar: Chat / Audit tabs + Confirm mode toggle */}
         <div className="flex items-center justify-between px-3 py-2 text-xs">
           <div className="flex items-center gap-1">
@@ -353,7 +376,7 @@ export function CompanionDrawer() {
                     {item.op}
                   </span>
                   <span className="font-mono-num text-[10px]" style={{ color: 'var(--ink-muted)' }}>
-                    {item.status} · {new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    {item.status} · {clock24(item.createdAt)}
                   </span>
                 </div>
                 <p className="mt-1 leading-snug" style={{ color: 'var(--ink-primary)' }}>
@@ -377,6 +400,11 @@ export function CompanionDrawer() {
                 }}
               >
                 {comp === 'claude' ? t(lang, 'aiGreetingClaude') : t(lang, 'aiGreetingDeepseek')}
+                <p className="mt-3 border-t pt-3" style={{ borderColor: 'var(--border-subtle)' }}>
+                  {lang === 'zh'
+                    ? `今天 · ${due} 项到期 · ${agenda} 个日程 · 专注 ${focusStats.todayMinutes} 分钟`
+                    : `Today · ${due} due · ${agenda} events · ${focusStats.todayMinutes} min focused`}
+                </p>
               </div>
             )}
 

@@ -1,4 +1,4 @@
-import type { MusicTrack, PomodoroLog, PomodoroPhase, PomodoroState, WorkbenchSettings } from '@/types';
+import type { AmbientLevels, AmbientSoundId, MusicTrack, PomodoroLog, PomodoroPhase, PomodoroState, WorkbenchSettings } from '@/types';
 
 export const PRESETS = {
   '25': { focusSec: 1500, shortSec: 300, longSec: 900, rounds: 4, longEvery: 4, labelEn: '25 / 5 min · 4 rounds', labelZh: '25 / 5 分 · 4 轮' },
@@ -7,18 +7,72 @@ export const PRESETS = {
   '90': { focusSec: 5400, shortSec: 1200, longSec: 1800, rounds: 2, longEvery: 2, labelEn: '90 / 20 min · 2 rounds', labelZh: '90 / 20 分 · 2 轮' },
 } as const;
 
-export const MUSIC_TRACKS: MusicTrack[] = [
-  { id: 'amber-reading-lamp', title: 'Amber Reading Lamp', zh: '琥珀台灯', bpm: 76, key: 'D major', secs: 125.3, lead: 'Felt Piano & Warm Pad' },
-  { id: 'bathyal-tide', title: 'Bathyal Tide', zh: '深潮', bpm: 72, key: 'E minor', secs: 138.5, lead: 'Sub Bass & Brushed Kit' },
-  { id: 'brass-gears', title: 'Brass Gears', zh: '黄铜齿轮', bpm: 84, key: 'G major', secs: 125.6, lead: 'Rhodes & Tick-Tock Perc' },
-  { id: 'candlelight-pages', title: 'Candlelight Pages', zh: '烛光书页', bpm: 78, key: 'F major', secs: 129.2, lead: 'Nylon Guitar & Airy Pad' },
-  { id: 'indigo-observatory', title: 'Indigo Observatory', zh: '靛紫观星台', bpm: 80, key: 'A major', secs: 128.0, lead: 'Juno Pad & Pluck' },
-  { id: 'moonlit-swell', title: 'Moonlit Swell', zh: '月下涌浪', bpm: 74, key: 'C minor', secs: 133.0, lead: 'Glass Marimba & Strings' },
-  { id: 'pelagic-drift', title: 'Pelagic Drift', zh: '远洋漂流', bpm: 70, key: 'A minor', secs: 138.5, lead: 'Drifting Pad & Singing Bowls' },
-  { id: 'rain-on-glass', title: 'Rain on Glass', zh: '玻璃雨声', bpm: 76, key: 'Bb major', secs: 130.1, lead: 'Rain Texture & Keys' },
-  { id: 'sunflower-hour', title: 'Sunflower Hour', zh: '向日葵时刻', bpm: 82, key: 'C major', secs: 122.5, lead: 'Upright Piano & Flute' },
-  { id: 'twin-star-lullaby', title: 'Twin Star Lullaby', zh: '双星摇篮曲', bpm: 68, key: 'F# minor', secs: 130.0, lead: 'Music Box & Choir Pad' },
-  { id: 'velvet-folio', title: 'Velvet Folio', zh: '绒面书册', bpm: 80, key: 'Eb major', secs: 125.5, lead: 'Muted Strings & Celesta' },
+// Saved trackIndex values are permanent slots. Keep retired slots 2, 3, 7 and 8 unused.
+const RADIO: MusicTrack[] = [
+  { slot: 0, id: 'amber-reading-lamp', title: 'Amber Reading Lamp', zh: '琥珀台灯', bpm: 76, key: 'D major', secs: 125.3, lead: 'Felt Piano & Warm Pad' },
+  { slot: 1, id: 'bathyal-tide', title: 'Bathyal Tide', zh: '深潮', bpm: 72, key: 'E minor', secs: 138.5, lead: 'Sub Bass & Brushed Kit' },
+  { slot: 4, id: 'indigo-observatory', title: 'Indigo Observatory', zh: '靛紫观星台', bpm: 80, key: 'A major', secs: 128.0, lead: 'Juno Pad & Pluck' },
+  { slot: 5, id: 'moonlit-swell', title: 'Moonlit Swell', zh: '月下涌浪', bpm: 74, key: 'C minor', secs: 133.0, lead: 'Glass Marimba & Strings' },
+  { slot: 6, id: 'pelagic-drift', title: 'Pelagic Drift', zh: '远洋漂流', bpm: 70, key: 'A minor', secs: 138.5, lead: 'Drifting Pad & Singing Bowls' },
+  { slot: 9, id: 'twin-star-lullaby', title: 'Twin Star Lullaby', zh: '双星摇篮曲', bpm: 68, key: 'F# minor', secs: 130.0, lead: 'Music Box & Choir Pad' },
+  { slot: 10, id: 'velvet-folio', title: 'Velvet Folio', zh: '绒面书册', bpm: 80, key: 'Eb major', secs: 125.5, lead: 'Muted Strings & Celesta' },
+];
+
+const SESSIONS: MusicTrack[] = [
+  { slot: 11, id: 'marginalia', title: 'Marginalia', zh: '页边小记', bpm: 76, key: 'F major', secs: 142.95, lead: 'Upright Piano & Dusty Drums' },
+  { slot: 12, id: 'orange-pekoe', title: 'Orange Pekoe', zh: '一盏橙茶', bpm: 91, key: 'D major', secs: 141.14, lead: 'Harp, Flute & Bossa Rim' },
+  { slot: 13, id: 'spiral-staircase', title: 'Spiral Staircase', zh: '旋梯', bpm: 72, key: 'C minor', secs: 144.00, lead: 'Felt Waltz & Bowed Pad' },
+  { slot: 14, id: 'last-tram-home', title: 'Last Tram Home', zh: '末班电车', bpm: 83, key: 'Ab major', secs: 154.36, lead: 'Mallets & Walking Bass' },
+  { slot: 15, id: 'blue-hour-ferry', title: 'Blue Hour Ferry', zh: '暮色渡轮', bpm: 69, key: 'Eb minor', secs: 157.04, lead: 'Electric Piano & Sub Bass' },
+  { slot: 16, id: 'sea-glass', title: 'Sea Glass', zh: '海玻璃', bpm: 86, key: 'A major', secs: 149.12, lead: 'Marimba & Plucked Harp' },
+  { slot: 17, id: 'sounding-line', title: 'Sounding Line', zh: '测深线', bpm: 78, key: 'G minor', secs: 139.38, lead: 'Tape Synth & Broken Beat' },
+  { slot: 18, id: 'where-whales-sleep', title: 'Where Whales Sleep', zh: '鲸眠之处', bpm: 60, key: 'Db major', secs: 124.00, lead: 'Piano, Harp & Soft Swells' },
+];
+
+export const MUSIC_TRACKS = [...SESSIONS, ...RADIO];
+export const RADIO_START = SESSIONS.length;
+
+export function musicIndex(slot: number): number {
+  const position = MUSIC_TRACKS.findIndex((track) => track.slot === slot);
+  return position < 0 ? 0 : position;
+}
+
+export interface AmbientSoundDef {
+  id: AmbientSoundId;
+  title: string;
+  zh: string;
+  descEn: string;
+  descZh: string;
+}
+
+export const AMBIENT_SOUNDS: AmbientSoundDef[] = [
+  { id: 'rain', title: 'Rain on Glass', zh: '绵绵细雨', descEn: 'Steady rain & window droplets', descZh: '窗檐雨幕与水滴声' },
+  { id: 'thunder', title: 'Distant Thunder', zh: '远雷低鸣', descEn: 'Rolling storm rumble', descZh: '低沉滚雷与云层回响' },
+  { id: 'forest', title: 'Forest Breeze', zh: '林间微风', descEn: 'Wind, birds & a woodland stream', descZh: '林间风声、溪流与远处鸟鸣' },
+  { id: 'waves', title: 'Ocean Waves', zh: '舒缓海浪', descEn: 'Rolling tide & receding surf', descZh: '潮汐涌动与沙滩退浪' },
+  { id: 'hearth', title: 'Fireplace', zh: '壁炉柴火', descEn: 'Warm flame & wood crackle', descZh: '暖炉火光与木柴噼啪' },
+  { id: 'night', title: 'Night Garden', zh: '夏夜虫鸣', descEn: 'Night breeze & soft crickets', descZh: '晚风轻拂与温柔虫鸣' },
+];
+
+export const DEFAULT_AMBIENT_LEVELS: AmbientLevels = {
+  rain: 0,
+  thunder: 0,
+  forest: 0,
+  waves: 0,
+  hearth: 0,
+  night: 0,
+};
+
+export const AMBIENT_PRESETS: ReadonlyArray<{
+  id: string;
+  labelEn: string;
+  labelZh: string;
+  levels: Partial<AmbientLevels>;
+}> = [
+  { id: 'stormy-study', labelEn: 'Stormy Study', labelZh: '雷雨书斋', levels: { rain: 62, thunder: 48, hearth: 38 } },
+  { id: 'forest-rain', labelEn: 'Forest Rain', labelZh: '雨中森林', levels: { forest: 65, rain: 52 } },
+  { id: 'deep-tide', labelEn: 'Deep Tide', labelZh: '深海夜潮', levels: { waves: 70, night: 28 } },
+  { id: 'midnight-hearth', labelEn: 'Midnight Hearth', labelZh: '午夜壁炉', levels: { hearth: 64, night: 30 } },
 ];
 
 

@@ -9,7 +9,12 @@ interface Props {
 }
 
 const LIB_LINES = {
-  en: ["Shh… I'm at the good part.", 'Just one more chapter…', "Mm? I'm reading — but I'm listening.", 'This one has dragons in it.'],
+  en: [
+    "Shh… I'm at the good part.",
+    'Just one more chapter…',
+    "Mm? I'm reading — but I'm listening.",
+    'This one has dragons in it.',
+  ],
   zh: ['嘘……正读到精彩的地方。', '再读一章就好……', '嗯？我在看书，不过在听你说。', '这本书里有龙哦。'],
 };
 
@@ -110,9 +115,11 @@ export function ReadingRoomCanvas({ lang, timeText, phaseText, onReturnDesk }: P
       gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
 
       const U: Record<string, WebGLUniformLocation | null> = {};
-      ['uBg', 'uA', 'uB', 'uEye', 'uT', 'uBreath', 'uTurn', 'uBlink', 'uBlush', 'uHead', 'uCS'].forEach((n) => {
-        U[n] = gl.getUniformLocation(prog, n);
-      });
+      ['uBg', 'uA', 'uB', 'uEye', 'uT', 'uBreath', 'uTurn', 'uBlink', 'uBlush', 'uHead', 'uCS'].forEach(
+        (n) => {
+          U[n] = gl.getUniformLocation(prog, n);
+        },
+      );
 
       [bg, a, b, e].forEach((img, idx) => {
         const tx = gl.createTexture()!;
@@ -132,6 +139,7 @@ export function ReadingRoomCanvas({ lang, timeText, phaseText, onReturnDesk }: P
       gl.viewport(0, 0, W, H);
 
       const ease = (u: number) => (u < 0 ? 0 : u > 1 ? 1 : u * u * (3 - 2 * u));
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
       let last = 0;
       const now0 = performance.now();
       stRef.current.blinkAt = now0 + 1200;
@@ -139,11 +147,12 @@ export function ReadingRoomCanvas({ lang, timeText, phaseText, onReturnDesk }: P
 
       const frame = (time: number) => {
         if (disposed) return;
-        raf = requestAnimationFrame(frame);
+        if (!reduced || document.hidden) raf = requestAnimationFrame(frame);
         if (document.hidden) return;
         const st = stRef.current;
         const dt = Math.min(0.1, (time - (last || time)) / 1000);
         last = time;
+        if (reduced) time = 0;
         const t = time / 1000;
 
         if (st.blinkT < 0 && time > st.blinkAt) st.blinkT = 0;
@@ -201,6 +210,7 @@ export function ReadingRoomCanvas({ lang, timeText, phaseText, onReturnDesk }: P
 
   // Dust motes
   useEffect(() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const cv = dustRef.current;
     if (!cv) return;
     const g = cv.getContext('2d');
@@ -279,7 +289,12 @@ export function ReadingRoomCanvas({ lang, timeText, phaseText, onReturnDesk }: P
         />
       </div>
 
-      <canvas ref={dustRef} width={1024} height={572} className="pointer-events-none absolute left-0 top-0 h-[572px] w-[1024px]" />
+      <canvas
+        ref={dustRef}
+        width={1024}
+        height={572}
+        className="pointer-events-none absolute left-0 top-0 h-[572px] w-[1024px]"
+      />
 
       {/* Live Desk Pomodoro LCD */}
       <div

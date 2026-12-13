@@ -2,6 +2,7 @@ import type {
   AIActionOp,
   AIActionProposal,
   AIMessage,
+  AIProvider,
   CalEvent,
   CompanionId,
   Lang,
@@ -11,10 +12,72 @@ import type {
 import { dayKey, formatMMSS, getRemainingMs, offsetDayKey } from '@/lib/pomodoro';
 import { newId } from '@/lib/uuid';
 
-export const DEFAULT_MODELS = [
-  { id: 'huihui_ai/qwen3-vl-abliterated:8b-instruct', label: 'qwen3-vl (8B · fast)' },
-  { id: 'deepseek-v4:latest', label: 'deepseek-v4 (9B · thinking)' },
+export const DEFAULT_MODELS: ReadonlyArray<{ id: string; label: string }> = [];
+
+export interface APIPreset {
+  id: string;
+  label: string;
+  provider: Exclude<AIProvider, 'ollama'>;
+  baseUrl: string;
+  model: string;
+  suggestedModels: string[];
+}
+
+export const API_PRESETS: APIPreset[] = [
+  {
+    id: 'openai',
+    label: 'OpenAI',
+    provider: 'openai',
+    baseUrl: 'https://api.openai.com/v1',
+    model: 'gpt-4o-mini',
+    suggestedModels: ['gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4.1', 'o4-mini'],
+  },
+  {
+    id: 'deepseek',
+    label: 'DeepSeek',
+    provider: 'openai',
+    baseUrl: 'https://api.deepseek.com/v1',
+    model: 'deepseek-chat',
+    suggestedModels: ['deepseek-chat', 'deepseek-reasoner'],
+  },
+  {
+    id: 'openrouter',
+    label: 'OpenRouter',
+    provider: 'openai',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    model: 'google/gemini-2.5-flash',
+    suggestedModels: [
+      'google/gemini-2.5-flash',
+      'anthropic/claude-sonnet-4',
+      'deepseek/deepseek-chat-v3-0324',
+      'openai/gpt-4o-mini',
+    ],
+  },
+  {
+    id: 'anthropic',
+    label: 'Anthropic Claude',
+    provider: 'anthropic',
+    baseUrl: 'https://api.anthropic.com/v1',
+    model: 'claude-sonnet-4-20250514',
+    suggestedModels: ['claude-sonnet-4-20250514', 'claude-3-7-sonnet-latest', 'claude-3-5-haiku-latest'],
+  },
+  {
+    id: 'gemini',
+    label: 'Google Gemini',
+    provider: 'gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    model: 'gemini-2.5-flash',
+    suggestedModels: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
+  },
 ];
+
+export function getSuggestedApiModels(provider: Exclude<AIProvider, 'ollama'>, baseUrl: string): string[] {
+  const clean = baseUrl.trim().toLowerCase();
+  const matched = API_PRESETS.find((p) => p.provider === provider && clean.includes(new URL(p.baseUrl).hostname));
+  if (matched) return matched.suggestedModels;
+  const byProvider = API_PRESETS.filter((p) => p.provider === provider).flatMap((p) => p.suggestedModels);
+  return Array.from(new Set(byProvider));
+}
 
 const DOW_ZH = ['日', '一', '二', '三', '四', '五', '六'];
 
@@ -297,6 +360,150 @@ function runLocalFallback(
   };
 }
 
+function getSessionToken(): string {
+  if (typeof document === 'undefined') return '';
+  return document.querySelector<HTMLMetaElement>('meta[name="atelier-session-token"]')?.content?.trim() ?? '';
+}
+
+export async function fetchServerAiSecretStatus(): Promise<{ configured: boolean; source?: string }> {
+  try {
+    const res = await fetch('/api/ai-secrets', { cache: 'no-store' });
+    if (!res.ok) return { configured: false };
+    const json = (await res.json()) as { configured?: boolean; source?: string };
+    return { configured: Boolean(json.configured), source: json.source };
+  } catch {
+    return { configured: false };
+  }
+}
+
+export async function saveServerAiApiKey(
+  apiKey: string,
+): Promise<{ ok: boolean; configured: boolean; error?: string }> {
+  const token = getSessionToken();
+  try {
+    const res = await fetch('/api/ai-secrets', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { 'X-Atelier-Token': token } : {}),
+      },
+      body: JSON.stringify({ aiApiKey: apiKey }),
+    });
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      configured?: boolean;
+      error?: string;
+    };
+    if (!res.ok) {
+      return { ok: false, configured: Boolean(json.configured), error: json.error || `HTTP ${res.status}` };
+    }
+    return { ok: Boolean(json.ok), configured: Boolean(json.configured) };
+  } catch (err) {
+    return { ok: false, configured: false, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+async function proxyFetch(
+  url: string,
+  method: 'GET' | 'POST',
+  headers: Record<string, string>,
+  body?: unknown,
+  timeoutMs = 30000,
+  opts?: { provider?: Exclude<AIProvider, 'ollama'>; apiKey?: string },
+): Promise<{ ok: boolean; status: number; text: string }> {
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    ctrl.abort();
+  }, timeoutMs);
+  const token = getSessionToken();
+  const explicitKey = opts?.apiKey?.trim() || '';
+  let proxyMissing = false;
+  try {
+    // Route through local Vite proxy so server-side secrets stay off the client and CORS is avoided.
+    const res = await fetch('/api/ai-proxy', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { 'X-Atelier-Token': token } : {}),
+      },
+      signal: ctrl.signal,
+      body: JSON.stringify({
+        url,
+        method,
+        headers,
+        body,
+        ...(opts?.provider ? { provider: opts.provider } : {}),
+        ...(explicitKey ? { apiKey: explicitKey } : {}),
+      }),
+    });
+    clearTimeout(timer);
+    if (res.status !== 404 && res.status !== 405) {
+      return { ok: res.ok, status: res.status, text: await res.text() };
+    }
+    proxyMissing = true;
+  } catch (err) {
+    clearTimeout(timer);
+    if (timedOut || (err instanceof DOMException && err.name === 'AbortError')) {
+      throw new Error('Request timed out');
+    }
+    // Only treat pre-connect network failure (TypeError) as missing static proxy.
+    if (err instanceof TypeError) {
+      proxyMissing = true;
+    } else {
+      throw err;
+    }
+  }
+
+  if (!proxyMissing) {
+    throw new Error('AI proxy request failed');
+  }
+
+  // Fallback to direct fetch only when proxy endpoint is absent (static hosting) AND a client key is available.
+  const directHeaders: Record<string, string> = { ...headers };
+  if (explicitKey) {
+    if (opts?.provider === 'anthropic') {
+      directHeaders['x-api-key'] = explicitKey;
+      if (!directHeaders['anthropic-version']) directHeaders['anthropic-version'] = '2023-06-01';
+    } else if (opts?.provider === 'gemini') {
+      directHeaders['x-goog-api-key'] = explicitKey;
+    } else if (opts?.provider === 'openai') {
+      directHeaders.Authorization = `Bearer ${explicitKey}`;
+    }
+  }
+
+  const ctrl2 = new AbortController();
+  const timer2 = setTimeout(() => ctrl2.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: directHeaders,
+      body: method === 'POST' && body !== undefined ? JSON.stringify(body) : undefined,
+      signal: ctrl2.signal,
+    });
+    clearTimeout(timer2);
+    return { ok: res.ok, status: res.status, text: await res.text() };
+  } catch (err) {
+    clearTimeout(timer2);
+    throw err;
+  }
+}
+
+function parseErrorMessage(status: number, rawText: string): string {
+  try {
+    const parsed = JSON.parse(rawText) as { error?: { message?: string } | string; message?: string };
+    if (typeof parsed.error === 'string' && parsed.error) return `HTTP ${status}: ${parsed.error}`;
+    if (parsed.error && typeof parsed.error === 'object' && parsed.error.message) {
+      return `HTTP ${status}: ${parsed.error.message}`;
+    }
+    if (parsed.message) return `HTTP ${status}: ${parsed.message}`;
+  } catch {
+    // ignore parse failure
+  }
+  return `HTTP ${status}`;
+}
+
 export async function pingOllama(ollamaUrl: string): Promise<{ online: boolean; models: string[] }> {
   try {
     const ctrl = new AbortController();
@@ -314,6 +521,212 @@ export async function pingOllama(ollamaUrl: string): Promise<{ online: boolean; 
   }
 }
 
+export async function testAIConnection(params: {
+  provider: AIProvider;
+  ollamaUrl: string;
+  apiBaseUrl: string;
+  apiKey: string;
+  apiKeyConfigured?: boolean;
+  apiModel: string;
+}): Promise<{ online: boolean; models?: string[]; error?: string }> {
+  const { provider, ollamaUrl, apiBaseUrl, apiKey, apiKeyConfigured, apiModel } = params;
+  if (provider === 'ollama') {
+    const res = await pingOllama(ollamaUrl);
+    return res.online ? { online: true, models: res.models } : { online: false, error: 'Ollama unreachable' };
+  }
+
+  const key = apiKey.trim();
+  const base = apiBaseUrl.trim().replace(/\/+$/, '');
+  if (!key && !apiKeyConfigured) return { online: false, error: 'API key is required' };
+  if (!base) return { online: false, error: 'Base URL is required' };
+
+  try {
+    if (provider === 'openai') {
+      const modelsRes = await proxyFetch(
+        `${base}/models`,
+        'GET',
+        {},
+        undefined,
+        10000,
+        { provider: 'openai', apiKey: key || undefined },
+      );
+      if (modelsRes.ok) {
+        try {
+          const parsed = JSON.parse(modelsRes.text) as { data?: Array<{ id?: string }> };
+          const ids = (parsed.data ?? []).map((m) => m.id).filter((x): x is string => typeof x === 'string').slice(0, 60);
+          return { online: true, models: ids };
+        } catch {
+          return { online: true };
+        }
+      }
+      // Some OpenAI-compatible gateways disable GET /models — verify with a minimal chat call
+      if (modelsRes.status === 404 || modelsRes.status === 405) {
+        const chatRes = await proxyFetch(
+          `${base}/chat/completions`,
+          'POST',
+          { 'Content-Type': 'application/json' },
+          { model: apiModel.trim() || 'gpt-4o-mini', max_tokens: 1, messages: [{ role: 'user', content: 'hi' }] },
+          15000,
+          { provider: 'openai', apiKey: key || undefined },
+        );
+        return chatRes.ok ? { online: true } : { online: false, error: parseErrorMessage(chatRes.status, chatRes.text) };
+      }
+      return { online: false, error: parseErrorMessage(modelsRes.status, modelsRes.text) };
+    }
+
+    if (provider === 'anthropic') {
+      const modelsRes = await proxyFetch(
+        `${base}/models`,
+        'GET',
+        { 'anthropic-version': '2023-06-01' },
+        undefined,
+        10000,
+        { provider: 'anthropic', apiKey: key || undefined },
+      );
+      if (modelsRes.ok) {
+        try {
+          const parsed = JSON.parse(modelsRes.text) as { data?: Array<{ id?: string }> };
+          const ids = (parsed.data ?? []).map((m) => m.id).filter((x): x is string => typeof x === 'string');
+          return { online: true, models: ids };
+        } catch {
+          return { online: true };
+        }
+      }
+      return { online: false, error: parseErrorMessage(modelsRes.status, modelsRes.text) };
+    }
+
+    // Gemini native API
+    const modelsRes = await proxyFetch(
+      `${base}/models`,
+      'GET',
+      {},
+      undefined,
+      10000,
+      { provider: 'gemini', apiKey: key || undefined },
+    );
+    if (modelsRes.ok) {
+      try {
+        const parsed = JSON.parse(modelsRes.text) as { models?: Array<{ name?: string }> };
+        const ids = (parsed.models ?? [])
+          .map((m) => (m.name || '').replace(/^models\//, ''))
+          .filter((x) => x.startsWith('gemini'))
+          .slice(0, 40);
+        return { online: true, models: ids };
+      } catch {
+        return { online: true };
+      }
+    }
+    return { online: false, error: parseErrorMessage(modelsRes.status, modelsRes.text) };
+  } catch (err) {
+    return { online: false, error: err instanceof Error ? err.message : 'Connection failed' };
+  }
+}
+
+async function callRemoteAPI(params: {
+  provider: Exclude<AIProvider, 'ollama'>;
+  apiBaseUrl: string;
+  apiKey: string;
+  apiModel: string;
+  sysContent: string;
+  recent: Array<{ role: 'user' | 'assistant'; content: string }>;
+  userText: string;
+}): Promise<string> {
+  const { provider, apiBaseUrl, apiKey, apiModel, sysContent, recent, userText } = params;
+  const base = apiBaseUrl.trim().replace(/\/+$/, '');
+  const key = apiKey.trim();
+  const model = apiModel.trim();
+
+  if (provider === 'openai') {
+    const res = await proxyFetch(
+      `${base}/chat/completions`,
+      'POST',
+      { 'Content-Type': 'application/json' },
+      {
+        model: model || 'gpt-4o-mini',
+        temperature: 0.3,
+        max_tokens: 2048,
+        messages: [
+          { role: 'system', content: sysContent },
+          ...recent,
+          { role: 'user', content: userText },
+        ],
+      },
+      35000,
+      { provider: 'openai', apiKey: key || undefined },
+    );
+    if (!res.ok) throw new Error(parseErrorMessage(res.status, res.text));
+    const data = JSON.parse(res.text) as {
+      choices?: Array<{ message?: { content?: string; reasoning_content?: string } }>;
+    };
+    const msg = data.choices?.[0]?.message;
+    return (msg?.content ?? '').trim() || (msg?.reasoning_content ?? '').trim();
+  }
+
+  if (provider === 'anthropic') {
+    const res = await proxyFetch(
+      `${base}/messages`,
+      'POST',
+      {
+        'Content-Type': 'application/json',
+        'anthropic-version': '2023-06-01',
+      },
+      {
+        model: model || 'claude-sonnet-4-20250514',
+        max_tokens: 2048,
+        temperature: 0.3,
+        system: sysContent,
+        messages: [
+          ...recent.map((m) => ({ role: m.role, content: m.content })),
+          { role: 'user', content: userText },
+        ],
+      },
+      35000,
+      { provider: 'anthropic', apiKey: key || undefined },
+    );
+    if (!res.ok) throw new Error(parseErrorMessage(res.status, res.text));
+    const data = JSON.parse(res.text) as {
+      content?: Array<{ type?: string; text?: string }>;
+    };
+    return (data.content ?? [])
+      .filter((b) => b.type === 'text' && typeof b.text === 'string')
+      .map((b) => b.text)
+      .join('\n')
+      .trim();
+  }
+
+  // Gemini native API
+  const modelId = (model || 'gemini-2.5-flash').replace(/^models\//, '');
+  const res = await proxyFetch(
+    `${base}/models/${encodeURIComponent(modelId)}:generateContent`,
+    'POST',
+    { 'Content-Type': 'application/json' },
+    {
+      systemInstruction: { parts: [{ text: sysContent }] },
+      contents: [
+        ...recent.map((m) => ({
+          role: m.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: m.content }],
+        })),
+        { role: 'user', parts: [{ text: userText }] },
+      ],
+      generationConfig: {
+        temperature: 0.3,
+        maxOutputTokens: 2048,
+      },
+    },
+    35000,
+    { provider: 'gemini', apiKey: key || undefined },
+  );
+  if (!res.ok) throw new Error(parseErrorMessage(res.status, res.text));
+  const data = JSON.parse(res.text) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  };
+  return (data.candidates?.[0]?.content?.parts ?? [])
+    .map((p) => p.text ?? '')
+    .join('\n')
+    .trim();
+}
+
 export async function sendAIMessage(params: {
   userText: string;
   history: AIMessage[];
@@ -323,10 +736,15 @@ export async function sendAIMessage(params: {
   todayMinutes: number;
   todaySessions: number;
   companion: CompanionId;
+  provider: AIProvider;
   ollamaUrl: string;
   model: string;
+  apiBaseUrl: string;
+  apiKey: string;
+  apiKeyConfigured?: boolean;
+  apiModel: string;
   lang: Lang;
-}): Promise<{ reply: string; actions: AIActionProposal[]; viaOllama: boolean }> {
+}): Promise<{ reply: string; actions: AIActionProposal[]; viaBackend: boolean }> {
   const {
     userText,
     history,
@@ -336,13 +754,18 @@ export async function sendAIMessage(params: {
     todayMinutes,
     todaySessions,
     companion,
+    provider,
     ollamaUrl,
     model,
+    apiBaseUrl,
+    apiKey,
+    apiKeyConfigured,
+    apiModel,
     lang,
   } = params;
 
-  const recent = history
-    .filter((m) => m.role === 'user' || m.role === 'assistant')
+  const recent: Array<{ role: 'user' | 'assistant'; content: string }> = history
+    .filter((m): m is AIMessage & { role: 'user' | 'assistant' } => m.role === 'user' || m.role === 'assistant')
     .slice(-8)
     .map((m) => ({ role: m.role, content: m.text }));
 
@@ -354,6 +777,67 @@ export async function sendAIMessage(params: {
     todaySessions,
   )}`;
 
+  const parseModelOutput = (raw: string): { reply: string; actions: AIActionProposal[]; viaBackend: boolean } => {
+    if (!raw) {
+      return {
+        reply: lang === 'zh' ? '模型返回了空内容，请重试或切换模型。' : 'Model returned an empty response. Try again or switch models.',
+        actions: [],
+        viaBackend: true,
+      };
+    }
+    const parsed = extractJSON(raw);
+    if (parsed && (parsed.reply || parsed.actions)) {
+      return {
+        reply: parsed.reply || (lang === 'zh' ? '已为你准备好操作。' : 'Actions prepared.'),
+        actions: normalizeActions(parsed.actions, lang),
+        viaBackend: true,
+      };
+    }
+    return {
+      reply: salvageReply(raw) || raw,
+      actions: [],
+      viaBackend: true,
+    };
+  };
+
+  // Remote API mode
+  if (provider !== 'ollama') {
+    if (!apiKey.trim() && !apiKeyConfigured) {
+      const fallback = runLocalFallback(userText, tasks, events, lang);
+      return {
+        reply:
+          lang === 'zh'
+            ? `${fallback.reply}\n（尚未填写 API Key，当前已回退离线模式；可在设置中配置）`
+            : `${fallback.reply}\n(No API key set — using local fallback. Configure it in Settings.)`,
+        actions: fallback.actions,
+        viaBackend: false,
+      };
+    }
+    try {
+      const raw = await callRemoteAPI({
+        provider,
+        apiBaseUrl,
+        apiKey,
+        apiModel,
+        sysContent,
+        recent,
+        userText,
+      });
+      return parseModelOutput(raw);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Request failed';
+      return {
+        reply:
+          lang === 'zh'
+            ? `API 请求失败（${msg}），请检查设置里的 Base URL、API Key 与模型名称。`
+            : `API request failed (${msg}). Please check your Base URL, API key, and model ID in Settings.`,
+        actions: [],
+        viaBackend: false,
+      };
+    }
+  }
+
+  // Local Ollama mode
   try {
     const ctrl = new AbortController();
     const timeout = setTimeout(() => ctrl.abort(), 30000);
@@ -376,28 +860,9 @@ export async function sendAIMessage(params: {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = (await res.json()) as { message?: { content?: string; thinking?: string } };
     const raw = (data.message?.content ?? '').trim() || (data.message?.thinking ?? '').trim();
-    if (!raw) {
-      return {
-        reply: lang === 'zh' ? '模型返回了空内容，请重试或切换模型。' : 'Model returned an empty response. Try again or switch models.',
-        actions: [],
-        viaOllama: true,
-      };
-    }
-    const parsed = extractJSON(raw);
-    if (parsed && (parsed.reply || parsed.actions)) {
-      return {
-        reply: parsed.reply || (lang === 'zh' ? '已为你准备好操作。' : 'Actions prepared.'),
-        actions: normalizeActions(parsed.actions, lang),
-        viaOllama: true,
-      };
-    }
-    return {
-      reply: salvageReply(raw) || raw,
-      actions: [],
-      viaOllama: true,
-    };
+    return parseModelOutput(raw);
   } catch {
     const fallback = runLocalFallback(userText, tasks, events, lang);
-    return { ...fallback, viaOllama: false };
+    return { ...fallback, viaBackend: false };
   }
 }

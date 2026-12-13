@@ -2,6 +2,8 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import type {
   AIActionProposal,
   AIMessage,
+  AmbientLevels,
+  AmbientSoundId,
   AppMode,
   CalEvent,
   CompanionId,
@@ -18,35 +20,51 @@ import type {
 } from '@/types';
 import {
   advancePomodoroPhase,
+  AMBIENT_SOUNDS,
   computeFocusStats,
   createIdlePomodoro,
   dayKey,
+  DEFAULT_AMBIENT_LEVELS,
   getRemainingMs,
+  musicIndex,
   MUSIC_TRACKS,
   playCompletionChime,
   PRESETS,
   sendDesktopNotification,
 } from '@/lib/pomodoro';
 import { parseICSImport } from '@/lib/ics';
-import { pingOllama, sendAIMessage } from '@/lib/ai';
+import { pingOllama, saveServerAiApiKey, sendAIMessage, testAIConnection } from '@/lib/ai';
+import { setClockCadence, syncClockNow } from '@/lib/clock';
+import { areSceneAssetsReady, preloadSceneAssets, warmCompanionAssets } from '@/lib/sceneAssets';
 import { newId } from '@/lib/uuid';
 import {
   createSeedData,
+  flushPendingSave,
   getLastKnownRev,
   getLastLocalEditAt,
+  getSaveState,
   hasPendingSave,
   load as loadFromDisk,
   loadWorkbenchData,
   pollWorkbenchData,
+  retrySaveNow,
   saveWorkbenchData,
   setLastKnownRev,
+  subscribeSaveState,
   validateImportedBackup,
+  type SaveState,
 } from '@/lib/storage';
 
 export interface ToastItem {
   id: string;
   text: string;
   tone: 'info' | 'ok' | 'warn';
+}
+
+export interface SceneTransitionState {
+  active: boolean;
+  loading: boolean;
+  targetPalette: Palette;
 }
 
 interface WorkbenchContextValue {
@@ -63,13 +81,13 @@ interface WorkbenchContextValue {
   setSettingsOpen: React.Dispatch<React.SetStateAction<boolean>>;
   zenOpen: boolean;
   setZenOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  sceneTransition: SceneTransitionState | null;
 
   // Companion mood
   expression: Expression;
   triggerExpression: (expr: Expression, durationMs?: number) => void;
 
   // Pomodoro derived
-  remainingMs: number;
   focusStats: ReturnType<typeof computeFocusStats>;
   startOrResumePomo: () => void;
   pausePomo: () => void;
@@ -116,14 +134,24 @@ interface WorkbenchContextValue {
   aiBusy: boolean;
   ollamaOnline: boolean;
   ollamaModels: string[];
+  aiApiKeyConfigured: boolean;
+  saveAiApiKey: (key: string) => Promise<{ ok: boolean; configured: boolean; error?: string }>;
+  testAI: (draftApiKey?: string) => Promise<{ online: boolean; models?: string[]; error?: string }>;
   sendChat: (text: string) => Promise<void>;
   applyAction: (messageId: string, actionId: string) => void;
   dismissAction: (messageId: string, actionId: string) => void;
   undoAction: (messageId: string, actionId: string) => void;
   clearChat: () => void;
 
+  // Persistence status
+  saveState: SaveState;
+  retrySave: () => void;
+
   // Music (persistent across modes)
   musicPlaying: boolean;
+  musicTime: number;
+  musicDuration: number;
+  musicSeek: (sec: number) => void;
   musicToggle: () => void;
   musicStep: (delta: number) => void;
   musicSelect: (index: number) => void;
@@ -131,6 +159,10 @@ interface WorkbenchContextValue {
   musicSetSyncFocus: (on: boolean) => void;
   musicSetShuffle: (on: boolean) => void;
   musicLevels: number[];
+  ambientSetLevel: (id: AmbientSoundId, level: number) => void;
+  ambientApplyPreset: (levels: Partial<AmbientLevels>) => void;
+  ambientClearAll: () => void;
+  ambientActiveCount: number;
 
   // Settings & Data
   updateSettings: (patch: Partial<WorkbenchSettings>) => void;
@@ -149,12 +181,10 @@ interface WorkbenchContextValue {
 const WorkbenchContext = createContext<WorkbenchContextValue | null>(null);
 
 export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
-  const [data, setData] = useState<WorkbenchData>(() => loadWorkbenchData());
+  const [data, setDataRaw] = useState<WorkbenchData>(() => loadWorkbenchData());
   const [mode, setMode] = useState<AppMode>('atelier');
   const [surface, setSurface] = useState<Surface>('overview');
-  const [aiOpen, setAiOpen] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1280 : true,
-  );
+  const [aiOpen, setAiOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState<boolean>(false);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [zenOpen, setZenOpen] = useState<boolean>(false);
@@ -162,10 +192,15 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
   const [expression, setExpression] = useState<Expression>('normal');
   const exprTimerRef = useRef<number>(0);
 
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [today, setToday] = useState<string>(() => dayKey());
+  const [sceneTransition, setSceneTransition] = useState<SceneTransitionState | null>(null);
+  const switchSeqRef = useRef<number>(0);
+  const veilFadeTimerRef = useRef<number>(0);
   const [aiBusy, setAiBusy] = useState<boolean>(false);
   const [ollamaOnline, setOllamaOnline] = useState<boolean>(false);
   const [ollamaModels, setOllamaModels] = useState<string[]>([]);
+  const [aiApiKeyConfigured, setAiApiKeyConfigured] = useState<boolean>(false);
+  const [saveState, setSaveState] = useState<SaveState>(() => getSaveState());
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   // Music player state
@@ -174,19 +209,48 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
   const freqRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
   const shuffleBagRef = useRef<number[]>([]);
   const shuffleHistoryRef = useRef<number[]>([]);
+  const ambientAudiosRef = useRef<Partial<Record<AmbientSoundId, HTMLAudioElement>>>({});
   const [musicPlaying, setMusicPlaying] = useState<boolean>(false);
   const [musicLevels, setMusicLevels] = useState<number[]>([0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]);
 
   const dataRef = useRef(data);
   dataRef.current = data;
+  const aiApiKeyConfiguredRef = useRef(aiApiKeyConfigured);
+  aiApiKeyConfiguredRef.current = aiApiKeyConfigured;
 
   const hydratedRef = useRef(false);
-  const skipNextSaveRef = useRef(false);
+  const localDirtyVersionRef = useRef(0);
+  const lastPersistedDirtyVersionRef = useRef(0);
   const pendingRemovesRef = useRef<{ tasks: string[]; events: string[]; clearAiMessages: boolean }>({
     tasks: [],
     events: [],
     clearAiMessages: false,
   });
+
+  // Local state mutations always mark state dirty; remote hydration/polling call setDataRaw directly.
+  const setData = useCallback((updater: React.SetStateAction<WorkbenchData>) => {
+    if (typeof updater === 'function') {
+      setDataRaw((prev) => {
+        const next = updater(prev);
+        if (Object.is(next, prev)) return prev;
+        localDirtyVersionRef.current += 1;
+        return next;
+      });
+    } else {
+      localDirtyVersionRef.current += 1;
+      setDataRaw(updater);
+    }
+  }, []);
+
+  useEffect(() => {
+    return subscribeSaveState((next) => {
+      setSaveState(next);
+    });
+  }, []);
+
+  const retrySave = useCallback(() => {
+    retrySaveNow();
+  }, []);
 
   const pushToast = useCallback((text: string, tone: 'info' | 'ok' | 'warn' = 'info') => {
     const id = newId();
@@ -209,22 +273,22 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     void loadFromDisk().then((res) => {
       if (!active) return;
-      skipNextSaveRef.current = true;
       hydratedRef.current = true;
-      setData(res.data);
+      setAiApiKeyConfigured(res.aiApiKeyConfigured);
+      if (localDirtyVersionRef.current === 0) {
+        setDataRaw(res.data);
+      }
     });
     return () => {
       active = false;
     };
   }, []);
 
-  // Persist local edits to disk (debounced >= 300ms) + best-effort localStorage mirror
+  // Persist dirty local edits to disk (debounced >= 300ms) + best-effort localStorage mirror
   useEffect(() => {
     if (!hydratedRef.current) return;
-    if (skipNextSaveRef.current) {
-      skipNextSaveRef.current = false;
-      return;
-    }
+    if (localDirtyVersionRef.current === lastPersistedDirtyVersionRef.current) return;
+    lastPersistedDirtyVersionRef.current = localDirtyVersionRef.current;
     const pending = pendingRemovesRef.current;
     const opts =
       pending.tasks.length || pending.events.length || pending.clearAiMessages
@@ -261,10 +325,10 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
       if (hasPendingSave() || Date.now() - getLastLocalEditAt() < 2000) return;
       if (isModalFieldFocused()) return;
 
+      setAiApiKeyConfigured(remote.aiApiKeyConfigured);
       if (remote.rev !== getLastKnownRev()) {
         setLastKnownRev(remote.rev);
-        skipNextSaveRef.current = true;
-        setData((prev) => {
+        setDataRaw((prev) => {
           if (prev.pomo.status === 'running') {
             return {
               ...prev,
@@ -354,18 +418,57 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
     return () => window.clearTimeout(paletteTransitionTimerRef.current);
   }, []);
 
-  // Ping local Ollama on mount & when URL changes
+  // Ping local Ollama or reflect configured remote API status
   useEffect(() => {
+    if (data.settings.aiProvider !== 'ollama') {
+      const ready = Boolean(aiApiKeyConfigured && data.settings.aiApiBaseUrl.trim());
+      setOllamaOnline(ready);
+      return;
+    }
     let active = true;
     void pingOllama(data.settings.ollamaUrl).then((res) => {
       if (!active) return;
       setOllamaOnline(res.online);
       setOllamaModels(res.models);
+      if (res.online && res.models.length > 0 && !dataRef.current.settings.aiModel.trim()) {
+        setData((prev) =>
+          prev.settings.aiModel.trim()
+            ? prev
+            : { ...prev, settings: { ...prev.settings, aiModel: res.models[0] } },
+        );
+      }
     });
     return () => {
       active = false;
     };
-  }, [data.settings.ollamaUrl]);
+  }, [data.settings.aiProvider, data.settings.ollamaUrl, data.settings.aiApiBaseUrl, aiApiKeyConfigured]);
+
+  const saveAiApiKey = useCallback(async (key: string) => {
+    const res = await saveServerAiApiKey(key);
+    if (res.ok) {
+      setAiApiKeyConfigured(res.configured);
+    }
+    return res;
+  }, []);
+
+  const testAI = useCallback(async (draftApiKey?: string) => {
+    // Ensure any freshly edited custom Base URL is persisted so the proxy allowlist sees it.
+    await flushPendingSave();
+    const s = dataRef.current.settings;
+    const res = await testAIConnection({
+      provider: s.aiProvider,
+      ollamaUrl: s.ollamaUrl,
+      apiBaseUrl: s.aiApiBaseUrl,
+      apiKey: draftApiKey ?? '',
+      apiKeyConfigured: aiApiKeyConfiguredRef.current,
+      apiModel: s.aiApiModel,
+    });
+    setOllamaOnline(res.online);
+    if (s.aiProvider === 'ollama' && res.models) {
+      setOllamaModels(res.models);
+    }
+    return res;
+  }, []);
 
   // Global keyboard shortcuts (Cmd/Ctrl+K, Cmd/Ctrl+Shift+S) — suppressed during active Focus Lock
   useEffect(() => {
@@ -464,20 +567,80 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
     });
   }, [pushToast, triggerExpression]);
 
+  // Schedule exact end-time timeout + visibilitychange check for background-tab completion accuracy
   useEffect(() => {
-    const id = window.setInterval(() => {
-      const now = Date.now();
-      setNowMs(now);
-      const p = dataRef.current.pomo;
-      if (p.status === 'running' && getRemainingMs(p, now) <= 0) {
+    const p = data.pomo;
+    setClockCadence(p.status === 'running');
+    if (p.status !== 'running') return;
+
+    let completed = false;
+    const checkCompletion = () => {
+      if (completed) return;
+      const curPomo = dataRef.current.pomo;
+      if (curPomo.status !== 'running') return;
+      if (getRemainingMs(curPomo, Date.now()) <= 0) {
+        completed = true;
+        syncClockNow();
         completePomodoro();
       }
-    }, 250);
-    return () => window.clearInterval(id);
-  }, [completePomodoro]);
+    };
 
-  const remainingMs = useMemo(() => getRemainingMs(data.pomo, nowMs), [data.pomo, nowMs]);
-  const focusStats = useMemo(() => computeFocusStats(data.pomoLogs), [data.pomoLogs]);
+    const remaining = getRemainingMs(p, Date.now());
+    if (remaining <= 0) {
+      checkCompletion();
+      return;
+    }
+
+    const timeoutId = window.setTimeout(checkCompletion, remaining + 25);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncClockNow();
+        checkCompletion();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearTimeout(timeoutId);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [data.pomo, completePomodoro]);
+
+  // Roll `today` forward at local midnight (and on tab resume) without polling every 250ms
+  useEffect(() => {
+    let timerId = 0;
+    const scheduleMidnight = () => {
+      const now = new Date();
+      const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
+      const delay = Math.max(1000, nextMidnight.getTime() - now.getTime());
+      timerId = window.setTimeout(() => {
+        setToday(dayKey());
+        scheduleMidnight();
+      }, delay);
+    };
+    scheduleMidnight();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        const curDay = dayKey();
+        setToday((prev) => (prev === curDay ? prev : curDay));
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearTimeout(timerId);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
+  // Warm the alternate companion's room assets during browser idle time
+  useEffect(() => {
+    return warmCompanionAssets(data.settings.sanctuaryScene);
+  }, [data.settings.sanctuaryScene]);
+
+  useEffect(() => {
+    return () => window.clearTimeout(veilFadeTimerRef.current);
+  }, []);
+
+  const focusStats = useMemo(() => computeFocusStats(data.pomoLogs), [data.pomoLogs, today]);
 
   const drawNextShuffledIndex = useCallback((currentIdx: number): number => {
     const total = MUSIC_TRACKS.length;
@@ -503,7 +666,7 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
     audioRef.current = audio;
 
     const onEnded = () => {
-      const currentIdx = dataRef.current.settings.music.trackIndex;
+      const currentIdx = musicIndex(dataRef.current.settings.music.trackIndex);
       const isShuffle = Boolean(dataRef.current.settings.music.shuffle);
       let nextIdx: number;
       if (isShuffle) {
@@ -514,7 +677,7 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
       }
       setData((prev) => ({
         ...prev,
-        settings: { ...prev.settings, music: { ...prev.settings.music, trackIndex: nextIdx } },
+        settings: { ...prev.settings, music: { ...prev.settings.music, trackIndex: MUSIC_TRACKS[nextIdx].slot } },
       }));
       audio.src = `/assets/music/${MUSIC_TRACKS[nextIdx].id}.m4a`;
       void audio.play().catch(() => undefined);
@@ -604,7 +767,7 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
     if (!audio) return;
     const focusing = data.pomo.status === 'running' && data.pomo.phase === 'focus';
     if (focusing && audio.paused) {
-      const tr = MUSIC_TRACKS[data.settings.music.trackIndex] ?? MUSIC_TRACKS[0];
+      const tr = MUSIC_TRACKS[musicIndex(data.settings.music.trackIndex)];
       if (!audio.src || !audio.src.includes(tr.id)) {
         audio.src = `/assets/music/${tr.id}.m4a`;
       }
@@ -621,7 +784,7 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
       shuffleBagRef.current = shuffleBagRef.current.filter((i) => i !== safe);
       setData((prev) => ({
         ...prev,
-        settings: { ...prev.settings, music: { ...prev.settings.music, trackIndex: safe } },
+        settings: { ...prev.settings, music: { ...prev.settings.music, trackIndex: MUSIC_TRACKS[safe].slot } },
       }));
       const audio = audioRef.current;
       if (!audio) return;
@@ -634,7 +797,7 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
 
   const musicSelect = useCallback(
     (index: number) => {
-      const currentIdx = dataRef.current.settings.music.trackIndex;
+      const currentIdx = musicIndex(dataRef.current.settings.music.trackIndex);
       const safe = ((index % MUSIC_TRACKS.length) + MUSIC_TRACKS.length) % MUSIC_TRACKS.length;
       if (safe !== currentIdx) {
         shuffleHistoryRef.current = [...shuffleHistoryRef.current.slice(-39), currentIdx];
@@ -648,7 +811,7 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
     const audio = audioRef.current;
     if (!audio) return;
     if (audio.paused) {
-      const tr = MUSIC_TRACKS[dataRef.current.settings.music.trackIndex] ?? MUSIC_TRACKS[0];
+      const tr = MUSIC_TRACKS[musicIndex(dataRef.current.settings.music.trackIndex)];
       if (!audio.src || !audio.src.includes(tr.id)) {
         audio.src = `/assets/music/${tr.id}.m4a`;
       }
@@ -661,7 +824,7 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
 
   const musicStep = useCallback(
     (delta: number) => {
-      const currentIdx = dataRef.current.settings.music.trackIndex;
+      const currentIdx = musicIndex(dataRef.current.settings.music.trackIndex);
       const isShuffle = Boolean(dataRef.current.settings.music.shuffle);
       if (isShuffle && MUSIC_TRACKS.length > 1) {
         if (delta < 0) {
@@ -709,6 +872,122 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  // Multi-layer persistent ambient soundscape engine
+  const syncAmbientAudios = useCallback((levels: AmbientLevels) => {
+    const map = ambientAudiosRef.current;
+    for (const def of AMBIENT_SOUNDS) {
+      const val = Math.max(0, Math.min(100, Math.round(levels[def.id] ?? 0)));
+      if (val > 0) {
+        let el = map[def.id];
+        if (!el) {
+          el = new Audio(`/assets/ambient/field/${def.id}.m4a`);
+          el.loop = true;
+          el.preload = 'auto';
+          map[def.id] = el;
+        }
+        el.volume = Math.pow(val / 100, 1.45) * 0.9;
+        if (el.paused) {
+          void el.play().catch(() => undefined);
+        }
+      } else {
+        const el = map[def.id];
+        if (el && !el.paused) {
+          el.pause();
+        }
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const levels = data.settings.music.ambient ?? DEFAULT_AMBIENT_LEVELS;
+    syncAmbientAudios(levels);
+  }, [data.settings.music.ambient, syncAmbientAudios]);
+
+  // If saved ambient layers were blocked by browser autoplay on initial page load, resume on first user interaction
+  useEffect(() => {
+    const unlock = () => {
+      const levels = dataRef.current.settings.music.ambient ?? DEFAULT_AMBIENT_LEVELS;
+      const anyActive = AMBIENT_SOUNDS.some((d) => (levels[d.id] ?? 0) > 0);
+      if (anyActive) syncAmbientAudios(levels);
+    };
+    window.addEventListener('pointerdown', unlock, { once: true });
+    return () => window.removeEventListener('pointerdown', unlock);
+  }, [syncAmbientAudios]);
+
+  useEffect(() => {
+    const map = ambientAudiosRef.current;
+    return () => {
+      for (const el of Object.values(map)) {
+        if (el) el.pause();
+      }
+    };
+  }, []);
+
+  const ambientSetLevel = useCallback(
+    (id: AmbientSoundId, level: number) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(level)));
+      const nextAmbient: AmbientLevels = {
+        ...DEFAULT_AMBIENT_LEVELS,
+        ...(dataRef.current.settings.music.ambient ?? {}),
+        [id]: clamped,
+      };
+      syncAmbientAudios(nextAmbient);
+      setData((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          music: {
+            ...prev.settings.music,
+            ambient: {
+              ...DEFAULT_AMBIENT_LEVELS,
+              ...(prev.settings.music.ambient ?? {}),
+              [id]: clamped,
+            },
+          },
+        },
+      }));
+    },
+    [syncAmbientAudios],
+  );
+
+  const ambientApplyPreset = useCallback(
+    (preset: Partial<AmbientLevels>) => {
+      const nextAmbient: AmbientLevels = { ...DEFAULT_AMBIENT_LEVELS };
+      for (const def of AMBIENT_SOUNDS) {
+        const raw = preset[def.id];
+        if (typeof raw === 'number') {
+          nextAmbient[def.id] = Math.max(0, Math.min(100, Math.round(raw)));
+        }
+      }
+      syncAmbientAudios(nextAmbient);
+      setData((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          music: { ...prev.settings.music, ambient: nextAmbient },
+        },
+      }));
+    },
+    [syncAmbientAudios],
+  );
+
+  const ambientClearAll = useCallback(() => {
+    const cleared: AmbientLevels = { ...DEFAULT_AMBIENT_LEVELS };
+    syncAmbientAudios(cleared);
+    setData((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        music: { ...prev.settings.music, ambient: cleared },
+      },
+    }));
+  }, [syncAmbientAudios]);
+
+  const ambientActiveCount = useMemo(() => {
+    const levels = data.settings.music.ambient ?? DEFAULT_AMBIENT_LEVELS;
+    return AMBIENT_SOUNDS.filter((d) => (levels[d.id] ?? 0) > 0).length;
+  }, [data.settings.music.ambient]);
+
   // Pomodoro actions
   const startOrResumePomo = useCallback(() => {
     const now = Date.now();
@@ -733,7 +1012,7 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
       }
       return prev;
     });
-    setNowMs(now);
+    syncClockNow(now);
   }, []);
 
   const pausePomo = useCallback(() => {
@@ -742,7 +1021,7 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
       if (prev.pomo.status !== 'running') return prev;
       return { ...prev, pomo: { ...prev.pomo, status: 'paused', pausedAt: now } };
     });
-    setNowMs(now);
+    syncClockNow(now);
   }, []);
 
   const resetPomo = useCallback(() => {
@@ -844,7 +1123,7 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
           round: prev.pomo.round || 1,
         },
       }));
-      setNowMs(now);
+      syncClockNow(now);
       triggerExpression('smiling', 2000);
     },
     [triggerExpression],
@@ -1214,12 +1493,17 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
         todayMinutes: stats.todayMinutes,
         todaySessions: stats.todaySessions,
         companion: cur.settings.companion,
+        provider: cur.settings.aiProvider,
         ollamaUrl: cur.settings.ollamaUrl,
         model: cur.settings.aiModel,
+        apiBaseUrl: cur.settings.aiApiBaseUrl,
+        apiKey: '',
+        apiKeyConfigured: aiApiKeyConfiguredRef.current,
+        apiModel: cur.settings.aiApiModel,
         lang: cur.settings.lang,
       });
 
-      setOllamaOnline(res.viaOllama);
+      setOllamaOnline(res.viaBackend);
       let finalActions = res.actions;
       const auditAdds: AIActionProposal[] = [];
 
@@ -1256,8 +1540,7 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
     setData((prev) => ({ ...prev, aiMessages: [] }));
   }, []);
 
-  // Settings & Data Management
-  const updateSettings = useCallback((patch: Partial<WorkbenchSettings>) => {
+  const applySettingsPatch = useCallback((patch: Partial<WorkbenchSettings>) => {
     setData((prev) => {
       let nextScene = patch.sanctuaryScene ?? prev.settings.sanctuaryScene;
       let nextPalette: Palette = nextScene === 'whale-bedroom' ? 'whale' : 'claude';
@@ -1282,6 +1565,7 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
         settings: {
           ...prev.settings,
           ...patch,
+          aiApiKey: '',
           companion: nextCompanion,
           sanctuaryScene: nextScene,
           palette: nextPalette,
@@ -1290,6 +1574,70 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
       };
     });
   }, []);
+
+  const transitionToSceneWithPreload = useCallback(
+    (targetScene: SanctuaryScene, patch: Partial<WorkbenchSettings>, afterSwitch?: () => void) => {
+      const curScene = dataRef.current.settings.sanctuaryScene;
+      const curPalette: Palette = curScene === 'whale-bedroom' ? 'whale' : 'claude';
+      const targetPalette: Palette = targetScene === 'whale-bedroom' ? 'whale' : 'claude';
+      const crossingCompanion = curPalette !== targetPalette;
+
+      if (!crossingCompanion) {
+        applySettingsPatch(patch);
+        afterSwitch?.();
+        return;
+      }
+
+      const seq = ++switchSeqRef.current;
+      window.clearTimeout(veilFadeTimerRef.current);
+      const alreadyReady = areSceneAssetsReady(targetScene);
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+      setSceneTransition({ active: true, loading: !alreadyReady, targetPalette });
+
+      const minVeilMs = reduced ? 0 : alreadyReady ? 140 : 240;
+      const startedAt = performance.now();
+
+      void preloadSceneAssets(targetScene).then(() => {
+        if (switchSeqRef.current !== seq) return;
+        const elapsed = performance.now() - startedAt;
+        const waitMs = Math.max(0, minVeilMs - elapsed);
+        window.setTimeout(() => {
+          if (switchSeqRef.current !== seq) return;
+          applySettingsPatch(patch);
+          afterSwitch?.();
+          requestAnimationFrame(() => {
+            if (switchSeqRef.current !== seq) return;
+            setSceneTransition((prev) => (prev ? { ...prev, active: false, loading: false } : null));
+            veilFadeTimerRef.current = window.setTimeout(() => {
+              if (switchSeqRef.current === seq) setSceneTransition(null);
+            }, 360);
+          });
+        }, waitMs);
+      });
+    },
+    [applySettingsPatch],
+  );
+
+  // Settings & Data Management
+  const updateSettings = useCallback(
+    (patch: Partial<WorkbenchSettings>) => {
+      const cur = dataRef.current.settings;
+      let nextScene = patch.sanctuaryScene ?? cur.sanctuaryScene;
+      if (patch.palette !== undefined && patch.sanctuaryScene === undefined) {
+        if (patch.palette === 'whale' && nextScene !== 'whale-bedroom') nextScene = 'whale-bedroom';
+        else if (patch.palette === 'claude' && nextScene === 'whale-bedroom') nextScene = 'claude-desk';
+      }
+      const curPalette: Palette = cur.sanctuaryScene === 'whale-bedroom' ? 'whale' : 'claude';
+      const nextPalette: Palette = nextScene === 'whale-bedroom' ? 'whale' : 'claude';
+      if (curPalette !== nextPalette) {
+        transitionToSceneWithPreload(nextScene, patch);
+        return;
+      }
+      applySettingsPatch(patch);
+    },
+    [applySettingsPatch, transitionToSceneWithPreload],
+  );
 
   const setCompanion = useCallback(
     (c: CompanionId) => {
@@ -1300,29 +1648,40 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
           : curScene === 'claude-reading'
             ? 'claude-reading'
             : 'claude-desk';
-      updateSettings({
-        companion: c,
-        sanctuaryScene: nextScene,
-        palette: c === 'deepseek' ? 'whale' : 'claude',
-      });
-      triggerExpression('smiling', 1800);
+      transitionToSceneWithPreload(
+        nextScene,
+        {
+          companion: c,
+          sanctuaryScene: nextScene,
+          palette: c === 'deepseek' ? 'whale' : 'claude',
+        },
+        () => triggerExpression('smiling', 1800),
+      );
     },
-    [triggerExpression, updateSettings],
+    [transitionToSceneWithPreload, triggerExpression],
   );
 
   const setSanctuaryScene = useCallback(
     (s: SanctuaryScene) => {
-      updateSettings({
+      transitionToSceneWithPreload(s, {
         sanctuaryScene: s,
         palette: s === 'whale-bedroom' ? 'whale' : 'claude',
         companion: s === 'whale-bedroom' ? 'deepseek' : 'claude',
       });
     },
-    [updateSettings],
+    [transitionToSceneWithPreload],
   );
 
   const exportBackupJson = useCallback(() => {
-    const blob = new Blob([JSON.stringify(dataRef.current, null, 2)], { type: 'application/json' });
+    // Strip API key from exported backup files so secrets are never leaked accidentally.
+    const sanitized: WorkbenchData = {
+      ...dataRef.current,
+      settings: {
+        ...dataRef.current.settings,
+        aiApiKey: '',
+      },
+    };
+    const blob = new Blob([JSON.stringify(sanitized, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -1407,9 +1766,9 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
     setSettingsOpen,
     zenOpen,
     setZenOpen,
+    sceneTransition,
     expression,
     triggerExpression,
-    remainingMs,
     focusStats,
     startOrResumePomo,
     pausePomo,
@@ -1433,12 +1792,25 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
     aiBusy,
     ollamaOnline,
     ollamaModels,
+    aiApiKeyConfigured,
+    saveAiApiKey,
+    testAI,
     sendChat,
     applyAction,
     dismissAction,
     undoAction,
     clearChat,
+    saveState,
+    retrySave,
     musicPlaying,
+    musicTime: audioRef.current?.currentTime || 0,
+    musicDuration: audioRef.current?.duration || 0,
+    musicSeek: (sec) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+      if (!audio.src) audio.src = '/assets/music/' + MUSIC_TRACKS[musicIndex(data.settings.music.trackIndex)].id + '.m4a';
+      audio.currentTime = sec;
+    },
     musicToggle,
     musicStep,
     musicSelect,
@@ -1446,6 +1818,10 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
     musicSetSyncFocus,
     musicSetShuffle,
     musicLevels,
+    ambientSetLevel,
+    ambientApplyPreset,
+    ambientClearAll,
+    ambientActiveCount,
     updateSettings,
     setCompanion,
     setSanctuaryScene,

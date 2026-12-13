@@ -3,9 +3,12 @@ import {
   Bell,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   Globe,
   Lock,
   Moon,
+  Plug,
   RotateCcw,
   Sparkles,
   Sun,
@@ -17,8 +20,9 @@ import {
   X,
 } from 'lucide-react';
 import { useWorkbench } from '@/context/WorkbenchContext';
-import { DEFAULT_MODELS } from '@/lib/ai';
+import { API_PRESETS, DEFAULT_MODELS, getSuggestedApiModels } from '@/lib/ai';
 import { t } from '@/lib/i18n';
+import type { AIProvider } from '@/types';
 
 export function SettingsModal() {
   const {
@@ -28,6 +32,9 @@ export function SettingsModal() {
     updateSettings,
     ollamaOnline,
     ollamaModels,
+    aiApiKeyConfigured,
+    saveAiApiKey,
+    testAI,
     exportBackupJson,
     importBackupJson,
     loadDemoData,
@@ -37,9 +44,19 @@ export function SettingsModal() {
 
   const fileRef = useRef<HTMLInputElement>(null);
   const [netInfo, setNetInfo] = useState<{ lanEnabled: boolean; port: number; urls: string[] } | null>(null);
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [apiKeyDraft, setApiKeyDraft] = useState('');
+  const [savingApiKey, setSavingApiKey] = useState(false);
+  const [testingAI, setTestingAI] = useState(false);
+  const [testNote, setTestNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [fetchedApiModels, setFetchedApiModels] = useState<string[]>([]);
 
   useEffect(() => {
     if (!settingsOpen) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSettingsOpen(false);
+    };
+    window.addEventListener('keydown', close);
     let active = true;
     void fetch('/api/network-info', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
@@ -53,9 +70,10 @@ export function SettingsModal() {
       })
       .catch(() => undefined);
     return () => {
+      window.removeEventListener('keydown', close);
       active = false;
     };
-  }, [settingsOpen]);
+  }, [settingsOpen, setSettingsOpen]);
 
   if (!settingsOpen) return null;
 
@@ -73,8 +91,104 @@ export function SettingsModal() {
         : t(lang, 'themeLight');
 
   const modelOptions = Array.from(
-    new Set([...DEFAULT_MODELS.map((m) => m.id), ...ollamaModels, s.aiModel]),
+    new Set([...DEFAULT_MODELS.map((m) => m.id), ...ollamaModels, s.aiModel].filter((m) => m.trim().length > 0)),
   );
+
+  const apiModelSuggestions =
+    s.aiProvider === 'ollama'
+      ? []
+      : Array.from(
+          new Set([
+            ...getSuggestedApiModels(s.aiProvider, s.aiApiBaseUrl),
+            ...fetchedApiModels,
+            ...(s.aiApiModel.trim() ? [s.aiApiModel.trim()] : []),
+          ]),
+        );
+
+  const handleSelectProvider = (next: AIProvider) => {
+    setTestNote(null);
+    setFetchedApiModels([]);
+    if (next === 'ollama') {
+      updateSettings({ aiProvider: 'ollama' });
+      return;
+    }
+    const preset = API_PRESETS.find((p) => p.provider === next);
+    const shouldReplaceDefaults =
+      s.aiProvider === 'ollama' ||
+      API_PRESETS.some((p) => p.baseUrl === s.aiApiBaseUrl && p.provider !== next);
+    updateSettings({
+      aiProvider: next,
+      ...(preset && shouldReplaceDefaults
+        ? { aiApiBaseUrl: preset.baseUrl, aiApiModel: preset.model }
+        : {}),
+    });
+  };
+
+  const handleSaveApiKey = async () => {
+    const trimmed = apiKeyDraft.trim();
+    if (!trimmed) return;
+    setSavingApiKey(true);
+    const res = await saveAiApiKey(trimmed);
+    setSavingApiKey(false);
+    if (res.ok) {
+      setApiKeyDraft('');
+      setShowApiKey(false);
+      pushToast(lang === 'zh' ? 'API Key 已保存在本地服务端' : 'API key saved on local server', 'ok');
+    } else {
+      pushToast(res.error || (lang === 'zh' ? '保存 API Key 失败' : 'Failed to save API key'), 'warn');
+    }
+  };
+
+  const handleClearApiKey = async () => {
+    setSavingApiKey(true);
+    const res = await saveAiApiKey('');
+    setSavingApiKey(false);
+    if (res.ok) {
+      setApiKeyDraft('');
+      pushToast(lang === 'zh' ? '已清除服务端 API Key' : 'Cleared server API key', 'info');
+    } else {
+      pushToast(res.error || (lang === 'zh' ? '清除 API Key 失败' : 'Failed to clear API key'), 'warn');
+    }
+  };
+
+  const handleTestConnection = async () => {
+    setTestingAI(true);
+    setTestNote(null);
+    const res = await testAI(apiKeyDraft.trim() || undefined);
+    setTestingAI(false);
+    if (res.online) {
+      if (s.aiProvider !== 'ollama' && res.models && res.models.length > 0) {
+        setFetchedApiModels(res.models);
+      }
+      const countText =
+        res.models && res.models.length > 0
+          ? lang === 'zh'
+            ? `连接成功 · 发现 ${res.models.length} 个模型`
+            : `Connected · ${res.models.length} models found`
+          : lang === 'zh'
+            ? '连接成功'
+            : 'Connected';
+      setTestNote({ ok: true, text: countText });
+    } else {
+      setTestNote({
+        ok: false,
+        text: res.error || (lang === 'zh' ? '无法连接，请检查配置' : 'Connection failed'),
+      });
+    }
+  };
+
+  const aiStatusLabel =
+    s.aiProvider === 'ollama'
+      ? ollamaOnline
+        ? t(lang, 'aiOllamaOnline')
+        : t(lang, 'aiOllamaOffline')
+      : aiApiKeyConfigured
+        ? ollamaOnline
+          ? t(lang, 'aiApiReady')
+          : lang === 'zh'
+            ? 'API 未连通'
+            : 'API offline'
+        : t(lang, 'aiApiKeyMissing');
 
   const toggleNotifications = async () => {
     if (!s.notificationsEnabled && typeof Notification !== 'undefined' && Notification.permission === 'default') {
@@ -263,14 +377,14 @@ export function SettingsModal() {
             </div>
           </div>
 
-          {/* Local AI / Ollama */}
+          {/* AI Backend (Local Ollama or Remote API) */}
           <div
             className="space-y-3 rounded-xl border p-4"
             style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
           >
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="atelier-eyebrow" style={{ color: 'var(--ink-secondary)' }}>
-                Local Ollama AI
+                {t(lang, 'aiSectionTitle')}
               </span>
               <span
                 className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium"
@@ -283,46 +397,268 @@ export function SettingsModal() {
                   className="h-1.5 w-1.5 rounded-full"
                   style={{ background: ollamaOnline ? 'var(--accent-sage)' : 'var(--accent-brass)' }}
                 />
-                {ollamaOnline ? t(lang, 'aiOllamaOnline') : t(lang, 'aiOllamaOffline')}
+                {aiStatusLabel}
               </span>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs" style={{ color: 'var(--ink-muted)' }}>
-                  {t(lang, 'ollamaEndpoint')}
-                </label>
-                <input
-                  value={s.ollamaUrl}
-                  onChange={(e) => updateSettings({ ollamaUrl: e.target.value })}
-                  className="w-full rounded-lg border bg-transparent px-3 py-1.5 font-mono-num text-xs outline-none focus:border-[var(--accent-brass)]"
-                  style={{ borderColor: 'var(--border-default)', color: 'var(--ink-primary)' }}
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs" style={{ color: 'var(--ink-muted)' }}>
-                  {t(lang, 'aiModelLabel')}
-                </label>
-                <select
-                  value={s.aiModel}
-                  onChange={(e) => updateSettings({ aiModel: e.target.value })}
-                  className="w-full rounded-lg border px-2.5 py-1.5 text-xs outline-none focus:border-[var(--accent-brass)]"
-                  style={{
-                    background: 'var(--bg-elevated)',
-                    borderColor: 'var(--border-default)',
-                    color: 'var(--ink-primary)',
-                  }}
-                >
-                  {modelOptions.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
+            {/* Provider Mode Selector */}
+            <div>
+              <label className="mb-1.5 block text-xs" style={{ color: 'var(--ink-muted)' }}>
+                {t(lang, 'aiProviderLabel')}
+              </label>
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                {(
+                  [
+                    ['ollama', lang === 'zh' ? '本地 Ollama' : 'Local Ollama'],
+                    ['openai', 'OpenAI / Compat'],
+                    ['anthropic', 'Anthropic'],
+                    ['gemini', 'Gemini'],
+                  ] as const
+                ).map(([pid, label]) => {
+                  const active = s.aiProvider === pid;
+                  return (
+                    <button
+                      key={pid}
+                      type="button"
+                      onClick={() => handleSelectProvider(pid)}
+                      className="rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-all cursor-pointer"
+                      style={{
+                        background: active ? 'var(--accent-brass-soft)' : 'var(--bg-elevated)',
+                        borderColor: active ? 'var(--accent-brass)' : 'var(--border-subtle)',
+                        color: active ? 'var(--accent-brass-bright)' : 'var(--ink-secondary)',
+                      }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            <label className="flex cursor-pointer items-center justify-between pt-1 text-xs">
+            {s.aiProvider === 'ollama' ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs" style={{ color: 'var(--ink-muted)' }}>
+                    {t(lang, 'ollamaEndpoint')}
+                  </label>
+                  <input
+                    value={s.ollamaUrl}
+                    onChange={(e) => updateSettings({ ollamaUrl: e.target.value })}
+                    className="w-full rounded-lg border bg-transparent px-3 py-1.5 font-mono-num text-xs outline-none focus:border-[var(--accent-brass)]"
+                    style={{ borderColor: 'var(--border-default)', color: 'var(--ink-primary)' }}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs" style={{ color: 'var(--ink-muted)' }}>
+                    {t(lang, 'aiModelLabel')}
+                  </label>
+                  <select
+                    value={s.aiModel}
+                    onChange={(e) => updateSettings({ aiModel: e.target.value })}
+                    className="w-full rounded-lg border px-2.5 py-1.5 text-xs outline-none focus:border-[var(--accent-brass)]"
+                    style={{
+                      background: 'var(--bg-elevated)',
+                      borderColor: 'var(--border-default)',
+                      color: 'var(--ink-primary)',
+                    }}
+                  >
+                    {modelOptions.length === 0 ? (
+                      <option value="">
+                        {lang === 'zh' ? '自动选择首个 Ollama 模型' : 'Auto-select first Ollama model'}
+                      </option>
+                    ) : (
+                      modelOptions.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {/* One-click Presets */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px]" style={{ color: 'var(--ink-muted)' }}>
+                    {lang === 'zh' ? '快捷预设：' : 'Presets:'}
+                  </span>
+                  {API_PRESETS.map((preset) => {
+                    const matched =
+                      s.aiProvider === preset.provider &&
+                      s.aiApiBaseUrl.trim().replace(/\/+$/, '') === preset.baseUrl;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          setTestNote(null);
+                          setFetchedApiModels([]);
+                          updateSettings({
+                            aiProvider: preset.provider,
+                            aiApiBaseUrl: preset.baseUrl,
+                            aiApiModel: preset.model,
+                          });
+                        }}
+                        className="rounded-md border px-2 py-0.5 text-[11px] transition-colors hover:border-[var(--accent-brass)] cursor-pointer"
+                        style={{
+                          background: matched ? 'var(--accent-brass-soft)' : 'var(--bg-elevated)',
+                          borderColor: matched ? 'var(--accent-brass)' : 'var(--border-subtle)',
+                          color: matched ? 'var(--accent-brass-bright)' : 'var(--ink-secondary)',
+                        }}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs" style={{ color: 'var(--ink-muted)' }}>
+                      {t(lang, 'aiApiBaseUrl')}
+                    </label>
+                    <input
+                      value={s.aiApiBaseUrl}
+                      onChange={(e) => updateSettings({ aiApiBaseUrl: e.target.value })}
+                      placeholder="https://api.openai.com/v1"
+                      className="w-full rounded-lg border bg-transparent px-3 py-1.5 font-mono-num text-xs outline-none focus:border-[var(--accent-brass)]"
+                      style={{ borderColor: 'var(--border-default)', color: 'var(--ink-primary)' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs" style={{ color: 'var(--ink-muted)' }}>
+                      {t(lang, 'aiApiModel')}
+                    </label>
+                    <input
+                      list="atelier-api-models"
+                      value={s.aiApiModel}
+                      onChange={(e) => updateSettings({ aiApiModel: e.target.value })}
+                      placeholder="gpt-4o-mini / deepseek-chat / gemini-2.5-flash"
+                      className="w-full rounded-lg border bg-transparent px-3 py-1.5 font-mono-num text-xs outline-none focus:border-[var(--accent-brass)]"
+                      style={{ borderColor: 'var(--border-default)', color: 'var(--ink-primary)' }}
+                    />
+                    <datalist id="atelier-api-models">
+                      {apiModelSuggestions.map((m) => (
+                        <option key={m} value={m} />
+                      ))}
+                    </datalist>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <label className="block text-xs" style={{ color: 'var(--ink-muted)' }}>
+                      {t(lang, 'aiApiKey')}
+                    </label>
+                    {aiApiKeyConfigured && (
+                      <span className="text-[10.5px] font-medium" style={{ color: 'var(--accent-sage)' }}>
+                        {lang === 'zh' ? '已保存在本地服务端' : 'Stored on server'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1">
+                      <input
+                        type={showApiKey ? 'text' : 'password'}
+                        value={apiKeyDraft}
+                        onChange={(e) => setApiKeyDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && apiKeyDraft.trim()) {
+                            e.preventDefault();
+                            void handleSaveApiKey();
+                          }
+                        }}
+                        placeholder={
+                          aiApiKeyConfigured
+                            ? lang === 'zh'
+                              ? '••••••••（输入新密钥并保存可覆盖）'
+                              : '•••••••• (enter new key to replace)'
+                            : s.aiProvider === 'anthropic'
+                              ? 'sk-ant-...'
+                              : s.aiProvider === 'gemini'
+                                ? 'AIza...'
+                                : 'sk-...'
+                        }
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="w-full rounded-lg border bg-transparent py-1.5 pl-3 pr-9 font-mono-num text-xs outline-none focus:border-[var(--accent-brass)]"
+                        style={{ borderColor: 'var(--border-default)', color: 'var(--ink-primary)' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowApiKey((v) => !v)}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 transition-colors hover:bg-[var(--bg-subtle)] cursor-pointer"
+                        style={{ color: 'var(--ink-muted)' }}
+                        aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
+                      >
+                        {showApiKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingApiKey || !apiKeyDraft.trim()}
+                      onClick={() => void handleSaveApiKey()}
+                      className="shrink-0 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors hover:border-[var(--accent-brass)] disabled:opacity-50 cursor-pointer"
+                      style={{
+                        background: 'var(--bg-elevated)',
+                        borderColor: 'var(--border-default)',
+                        color: 'var(--ink-primary)',
+                      }}
+                    >
+                      {lang === 'zh' ? '保存' : 'Save'}
+                    </button>
+                    {aiApiKeyConfigured && (
+                      <button
+                        type="button"
+                        disabled={savingApiKey}
+                        onClick={() => void handleClearApiKey()}
+                        className="shrink-0 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors hover:border-[var(--accent-vermilion)] disabled:opacity-50 cursor-pointer"
+                        style={{
+                          background: 'var(--bg-elevated)',
+                          borderColor: 'var(--border-subtle)',
+                          color: 'var(--ink-muted)',
+                        }}
+                      >
+                        {lang === 'zh' ? '清除' : 'Clear'}
+                      </button>
+                    )}
+                  </div>
+                  <p className="mt-1 text-[10.5px]" style={{ color: 'var(--ink-muted)' }}>
+                    {lang === 'zh'
+                      ? '密钥仅保存在本机 data/secrets.json（或环境变量），不会写入 workbench.json 或返回给局域网设备。'
+                      : 'Stored server-side in data/secrets.json (or env vars); never written to workbench.json or returned over GET.'}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <button
+                type="button"
+                disabled={testingAI}
+                onClick={() => void handleTestConnection()}
+                className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors hover:border-[var(--accent-brass)] disabled:opacity-60 cursor-pointer"
+                style={{
+                  background: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-default)',
+                  color: 'var(--ink-primary)',
+                }}
+              >
+                <Plug className="h-3.5 w-3.5" style={{ color: 'var(--accent-brass)' }} />
+                <span>{testingAI ? t(lang, 'aiTesting') : t(lang, 'aiTestConnection')}</span>
+              </button>
+              {testNote && (
+                <span
+                  className="text-[11px] font-medium"
+                  style={{ color: testNote.ok ? 'var(--accent-sage)' : 'var(--accent-vermilion)' }}
+                >
+                  {testNote.text}
+                </span>
+              )}
+            </div>
+
+            <label className="flex cursor-pointer items-center justify-between border-t pt-2.5 text-xs" style={{ borderColor: 'var(--border-subtle)' }}>
               <span style={{ color: 'var(--ink-secondary)' }}>
                 {t(lang, 'aiAutoApply')} ({lang === 'zh' ? '关闭时先展示确认卡片' : 'off = show confirmable diff cards'})
               </span>
@@ -623,3 +959,4 @@ export function SettingsModal() {
     </div>
   );
 }
+

@@ -2,15 +2,15 @@ import type { Lang } from '@/types';
 
 const DICT = {
   en: {
-    appTitle: 'Workbench',
+    appTitle: 'Atelier',
     appSubtitle: 'Candlelit Atelier',
     modeAtelier: 'Atelier',
     modeSanctuary: 'Sanctuary',
-    navOverview: 'Studio',
+    navOverview: 'Today',
     navTasks: 'Tasks',
     navCalendar: 'Calendar',
     navPomodoro: 'Focus',
-    navMemo: 'Memo',
+    navMemo: 'Notes',
     searchPlaceholder: 'Command or search…',
     shortcutHint: '⌘K',
     companionClaude: 'Claude',
@@ -41,7 +41,7 @@ const DICT = {
 
     // Tasks
     tasksHeading: 'Tasks',
-    tasksSub: 'Hierarchical checklist with drag-to-reorder, priorities & due dates.',
+    tasksSub: 'Drag to reorder. Select a task to edit its details.',
     addTaskPlaceholder: 'New task… (Press N anywhere, Enter to commit)',
     addSubtaskPlaceholder: 'Add a subtask…',
     filterAll: 'All',
@@ -54,7 +54,7 @@ const DICT = {
     priorityNone: 'None',
     priorityLow: 'Low',
     priorityMed: 'Medium',
-    priorityHigh: 'Urgent',
+    priorityHigh: 'High',
     dueToday: 'Today',
     dueOverdue: 'Overdue',
     addSubtask: 'Add subtask',
@@ -66,7 +66,7 @@ const DICT = {
 
     // Calendar
     calHeading: 'Calendar',
-    calSub: 'Events and task deadlines unified on one canvas. Drop .ics files anywhere.',
+    calSub: 'Drop an .ics file here to import events.',
     calMonth: 'Month',
     calWeek: 'Week',
     calDay: 'Day',
@@ -80,6 +80,8 @@ const DICT = {
     deadlineBadge: 'Deadline',
     noEventsDay: 'Nothing planned for this day.',
     dropIcsHint: 'Drop an .ics file to seal events into your calendar',
+    prevMonth: 'Previous month',
+    nextMonth: 'Next month',
     weekdaysShort: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
     monthsFull: [
       'January', 'February', 'March', 'April', 'May', 'June',
@@ -87,8 +89,8 @@ const DICT = {
     ],
 
     // Pomodoro
-    pomoHeading: 'Focus Chronograph',
-    pomoSub: 'Timestamp-accurate focus timer. Survives reload and tab sleep without drift.',
+    pomoHeading: 'Focus',
+    pomoSub: 'Choose a task and set your pace.',
     phaseFocus: 'FOCUS',
     phaseShort: 'SHORT BREAK',
     phaseLong: 'LONG BREAK',
@@ -126,8 +128,8 @@ const DICT = {
     lanLocalOnlyBadge: 'Localhost Only',
 
     // Memo
-    memoHeading: 'Archival Memo',
-    memoSub: 'Ruled parchment notebook. Auto-saves on every keystroke.',
+    memoHeading: 'Notes',
+    memoSub: 'Select text to turn it into a task.',
     memoPlaceholder: 'Jot ideas, meeting notes, or draft thoughts…',
     memoSaved: 'Saved locally',
     memoPreview: 'Preview',
@@ -136,7 +138,11 @@ const DICT = {
     wordsCount: '{w} words · {c} chars',
 
     // Music
-    musicHeading: 'Lofi Desk Console',
+    musicHeading: 'Atelier Radio',
+    musicTabTracks: 'Lofi Tracks',
+    musicTabAmbience: 'Ambience',
+    musicAmbientClear: 'Mute All',
+    musicAmbientHint: 'Mix layered nature & room sounds independently or underneath Lofi.',
     musicSyncFocus: 'Auto-play during focus',
     musicShuffle: 'Shuffle',
     musicVolume: 'Volume',
@@ -151,6 +157,8 @@ const DICT = {
     aiConfirmMode: 'Confirm writes',
     aiOllamaOnline: 'Ollama connected',
     aiOllamaOffline: 'Local fallback',
+    aiApiReady: 'API connected',
+    aiApiKeyMissing: 'API key needed',
     aiApply: 'Apply',
     aiDismiss: 'Dismiss',
     aiUndo: 'Undo',
@@ -177,6 +185,14 @@ const DICT = {
     langLabel: 'Language',
     ollamaEndpoint: 'Ollama Endpoint',
     aiModelLabel: 'AI Model',
+    aiSectionTitle: 'AI Backend',
+    aiProviderLabel: 'Connection Mode',
+    aiApiBaseUrl: 'API Base URL',
+    aiApiKey: 'API Key',
+    aiApiModel: 'Model ID',
+    aiTestConnection: 'Test Connection',
+    aiTesting: 'Testing…',
+    aiKeyPrivacyHint: 'Stored locally on disk; automatically stripped from JSON backup exports.',
     soundChime: 'Completion chime',
     desktopNotif: 'Desktop notifications',
     backupTitle: 'Backup & Portability',
@@ -198,7 +214,7 @@ const DICT = {
     appSubtitle: '烛光书斋',
     modeAtelier: '书斋模式',
     modeSanctuary: '实景圣殿',
-    navOverview: '总览',
+    navOverview: '今天',
     navTasks: '待办树',
     navCalendar: '日历',
     navPomodoro: '番茄钟',
@@ -272,6 +288,8 @@ const DICT = {
     deadlineBadge: '截止',
     noEventsDay: '这一天还没有安排。',
     dropIcsHint: '拖入 .ics 日历文件即可自动解析并导入',
+    prevMonth: '上个月',
+    nextMonth: '下个月',
     weekdaysShort: ['日', '一', '二', '三', '四', '五', '六'],
     monthsFull: [
       '一月', '二月', '三月', '四月', '五月', '六月',
@@ -280,7 +298,7 @@ const DICT = {
 
     // Pomodoro
     pomoHeading: '专注计时器',
-    pomoSub: '基于时间戳推算剩余时长，切标签页、刷新或休眠后绝不漂移。',
+    pomoSub: '选择任务，设定专注节奏。',
     phaseFocus: '专注中',
     phaseShort: '短休',
     phaseLong: '长休',
@@ -319,7 +337,7 @@ const DICT = {
 
     // Memo
     memoHeading: '手账备忘录',
-    memoSub: '横线羊皮纸笔记，每次敲击自动落盘保存。',
+    memoSub: '选中文字即可转为任务。',
     memoPlaceholder: '随手记录灵感、会议要点或复盘想法…',
     memoSaved: '已自动保存',
     memoPreview: '预览',
@@ -329,6 +347,10 @@ const DICT = {
 
     // Music
     musicHeading: 'Lofi 音乐台',
+    musicTabTracks: 'Lofi 曲目',
+    musicTabAmbience: '环境白噪音',
+    musicAmbientClear: '全部静音',
+    musicAmbientHint: '自由叠加多种环境声并独立调节强度，可单独播放或叠在 Lofi 之下。',
     musicSyncFocus: '专注时自动播放',
     musicShuffle: '随机播放',
     musicVolume: '音量',
@@ -343,6 +365,8 @@ const DICT = {
     aiConfirmMode: '执行前需确认',
     aiOllamaOnline: 'Ollama 已连接',
     aiOllamaOffline: '离线智能模式',
+    aiApiReady: 'API 已连接',
+    aiApiKeyMissing: '未填 API Key',
     aiApply: '确认执行',
     aiDismiss: '忽略',
     aiUndo: '撤销',
@@ -369,6 +393,14 @@ const DICT = {
     langLabel: '界面语言',
     ollamaEndpoint: 'Ollama 接口地址',
     aiModelLabel: '本地模型',
+    aiSectionTitle: 'AI 模型连接',
+    aiProviderLabel: '接入方式',
+    aiApiBaseUrl: 'API 接口地址',
+    aiApiKey: 'API 密钥',
+    aiApiModel: '模型名称',
+    aiTestConnection: '测试连接',
+    aiTesting: '测试中…',
+    aiKeyPrivacyHint: '仅保存在本地数据文件中，导出 JSON 备份时会自动脱敏剔除。',
     soundChime: '完成提示音',
     desktopNotif: '桌面通知',
     backupTitle: '备份与迁移',
@@ -378,9 +410,9 @@ const DICT = {
     clearAll: '清空工作区',
 
     // Sanctuary
-    sceneClaudeDesk: 'Claude 的书桌',
+    sceneClaudeDesk: 'Claude 的图书馆',
     sceneClaudeReading: '静谧书房',
-    sceneWhaleBedroom: '潮汐卧室',
+    sceneWhaleBedroom: '潮汐室',
     sanctuaryClockTip: '点击墙上挂钟，穿越进入静谧书房',
     sanctuaryBackDeskTip: '点击桌上的小钟，返回图书馆书桌',
     sanctuaryPatHint: '轻抚 Claude 的头，或点击书本、桌铃与黄铜音乐台',

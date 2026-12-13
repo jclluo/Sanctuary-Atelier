@@ -1,3 +1,7 @@
+import { DeskTimer } from '../DeskTimer';
+import { TaskPicker } from '../DeskFields';
+import { displayDate } from '@/lib/calendar';
+import { RoomArt } from '../RoomBanner';
 import { useEffect, useRef, useState } from 'react';
 import {
   Disc3,
@@ -12,7 +16,8 @@ import {
   X,
 } from 'lucide-react';
 import { useWorkbench } from '@/context/WorkbenchContext';
-import { dayKey, formatMMSS, MUSIC_TRACKS, PRESETS } from '@/lib/pomodoro';
+import { useRemainingMs } from '@/lib/clock';
+import { dayKey, formatMMSS, musicIndex, MUSIC_TRACKS, PRESETS } from '@/lib/pomodoro';
 import { t } from '@/lib/i18n';
 
 function SegmentedRing({
@@ -34,14 +39,7 @@ function SegmentedRing({
   return (
     <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
       {/* Outer hairline calibration circle */}
-      <circle
-        cx={cx}
-        cy={cy}
-        r={size * 0.485}
-        fill="none"
-        stroke="var(--border-subtle)"
-        strokeWidth="0.8"
-      />
+      <circle cx={cx} cy={cy} r={size * 0.485} fill="none" stroke="var(--border-subtle)" strokeWidth="0.8" />
       {/* Inner dashed chapter ring */}
       <circle
         cx={cx}
@@ -64,13 +62,7 @@ function SegmentedRing({
             y1={cy + Math.sin(a) * r0}
             x2={cx + Math.cos(a) * outerR}
             y2={cy + Math.sin(a) * outerR}
-            stroke={
-              lit
-                ? isBreak
-                  ? 'var(--accent-sage)'
-                  : 'var(--accent-brass)'
-                : 'var(--border-subtle)'
-            }
+            stroke={lit ? (isBreak ? 'var(--accent-sage)' : 'var(--accent-brass)') : 'var(--border-subtle)'}
             strokeWidth={major ? 4.2 : 2.8}
             strokeLinecap="round"
             style={
@@ -90,13 +82,13 @@ function SegmentedRing({
 export function PomodoroSurface() {
   const {
     data,
-    remainingMs,
+
     focusStats,
     startOrResumePomo,
     pausePomo,
     resetPomo,
     skipPomoPhase,
-    bindPomoTask,
+
     applyPomoPreset,
     applyCustomPomo,
     setZenOpen,
@@ -126,9 +118,9 @@ export function PomodoroSurface() {
 
   const lang = data.settings.lang;
   const p = data.pomo;
-  const frac = Math.max(0, Math.min(1, remainingMs / (p.plannedSec * 1000 || 1)));
+
   const isBreak = p.phase !== 'focus';
-  const openTasks = data.tasks.filter((item) => item.status !== 'done' && item.status !== 'archived');
+
   const maxWeekMin = Math.max(25, ...focusStats.last7Days.map((d) => d.minutes));
   const tk = dayKey();
 
@@ -145,13 +137,16 @@ export function PomodoroSurface() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 pb-8 animate-fade-up">
-      <div className="flex flex-wrap items-end justify-between gap-3 border-b pb-4" style={{ borderColor: 'var(--border-subtle)' }}>
+      <div
+        className="flex flex-wrap items-end justify-between gap-3 border-b pb-4"
+        style={{ borderColor: 'var(--border-subtle)' }}
+      >
         <div>
           <h1 className="font-display text-3xl sm:text-4xl" style={{ color: 'var(--ink-primary)' }}>
             {t(lang, 'pomoHeading')}
           </h1>
           <p className="mt-1 text-sm" style={{ color: 'var(--ink-secondary)' }}>
-            {t(lang, 'pomoSub')}
+            {phaseText} · {data.tasks.find((task) => task.id === p.taskId)?.title || t(lang, 'noBoundTask')}
           </p>
         </div>
 
@@ -186,7 +181,11 @@ export function PomodoroSurface() {
           <button
             onClick={() => setZenOpen(true)}
             className="flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors hover:border-[var(--border-strong)] cursor-pointer"
-            style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-default)', color: 'var(--ink-primary)' }}
+            style={{
+              background: 'var(--bg-elevated)',
+              borderColor: 'var(--border-default)',
+              color: 'var(--ink-primary)',
+            }}
           >
             <Maximize2 className="h-3.5 w-3.5" style={{ color: 'var(--accent-brass)' }} />
             {t(lang, 'btnZen')}
@@ -224,24 +223,7 @@ export function PomodoroSurface() {
             </span>
           </div>
 
-          <div className="relative my-5 flex items-center justify-center">
-            <SegmentedRing fraction={frac} isBreak={isBreak} size={276} />
-            <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className="font-mono-num text-5xl font-semibold tracking-tight" style={{ color: 'var(--ink-primary)' }}>
-                {formatMMSS(remainingMs)}
-              </span>
-              <span
-                className="mt-2.5 rounded-full border px-3 py-0.5 text-[10.5px] font-semibold tracking-[0.22em]"
-                style={{
-                  background: isBreak ? 'var(--accent-sage-soft)' : 'var(--accent-brass-soft)',
-                  borderColor: 'var(--border-subtle)',
-                  color: isBreak ? 'var(--accent-sage)' : 'var(--accent-brass-bright)',
-                }}
-              >
-                {phaseText}
-              </span>
-            </div>
-          </div>
+          <DeskTimer />
 
           {/* Primary Controls */}
           <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -272,7 +254,11 @@ export function PomodoroSurface() {
             <button
               onClick={resetPomo}
               className="flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-medium transition-colors hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] cursor-pointer"
-              style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--ink-secondary)' }}
+              style={{
+                background: 'var(--bg-surface)',
+                borderColor: 'var(--border-default)',
+                color: 'var(--ink-secondary)',
+              }}
             >
               <RotateCcw className="h-3.5 w-3.5" />
               {t(lang, 'btnReset')}
@@ -281,7 +267,11 @@ export function PomodoroSurface() {
             <button
               onClick={skipPomoPhase}
               className="flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-medium transition-colors hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] cursor-pointer"
-              style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--ink-secondary)' }}
+              style={{
+                background: 'var(--bg-surface)',
+                borderColor: 'var(--border-default)',
+                color: 'var(--ink-secondary)',
+              }}
             >
               <SkipForward className="h-3.5 w-3.5" />
               {t(lang, 'btnSkip')}
@@ -289,28 +279,15 @@ export function PomodoroSurface() {
           </div>
 
           {/* Binding + Presets */}
-          <div className="mt-6 grid w-full grid-cols-1 gap-3 border-t pt-5 sm:grid-cols-2" style={{ borderColor: 'var(--border-subtle)' }}>
+          <div
+            className="mt-6 grid w-full grid-cols-1 gap-3 border-t pt-5 sm:grid-cols-2"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
             <div>
               <label className="atelier-eyebrow mb-1.5 block" style={{ color: 'var(--ink-muted)' }}>
                 {t(lang, 'boundTask')}
               </label>
-              <select
-                value={p.taskId}
-                onChange={(e) => bindPomoTask(e.target.value)}
-                className="w-full rounded-xl border px-3 py-2 text-xs outline-none focus:border-[var(--accent-brass)]"
-                style={{
-                  background: 'var(--bg-surface)',
-                  borderColor: 'var(--border-default)',
-                  color: 'var(--ink-primary)',
-                }}
-              >
-                <option value="">{t(lang, 'noBoundTask')}</option>
-                {openTasks.map((task) => (
-                  <option key={task.id} value={task.id}>
-                    {task.title}
-                  </option>
-                ))}
-              </select>
+              <TaskPicker />
             </div>
 
             <div>
@@ -324,9 +301,12 @@ export function PomodoroSurface() {
                     onClick={() => applyPomoPreset(k)}
                     className="rounded-xl border py-2 font-mono-num text-xs font-semibold transition-all cursor-pointer"
                     style={{
-                      background: data.settings.preset === k ? 'var(--accent-brass-soft)' : 'var(--bg-surface)',
-                      borderColor: data.settings.preset === k ? 'var(--border-strong)' : 'var(--border-subtle)',
-                      color: data.settings.preset === k ? 'var(--accent-brass-bright)' : 'var(--ink-secondary)',
+                      background:
+                        data.settings.preset === k ? 'var(--accent-brass-soft)' : 'var(--bg-surface)',
+                      borderColor:
+                        data.settings.preset === k ? 'var(--border-strong)' : 'var(--border-subtle)',
+                      color:
+                        data.settings.preset === k ? 'var(--accent-brass-bright)' : 'var(--ink-secondary)',
                     }}
                     title={lang === 'zh' ? PRESETS[k].labelZh : PRESETS[k].labelEn}
                   >
@@ -447,7 +427,10 @@ export function PomodoroSurface() {
                 const isToday = d.day === tk;
                 return (
                   <div key={d.day} className="flex flex-1 flex-col items-center gap-1.5">
-                    <span className="font-mono-num text-[10px]" style={{ color: isToday ? 'var(--accent-brass)' : 'var(--ink-muted)' }}>
+                    <span
+                      className="font-mono-num text-[10px]"
+                      style={{ color: isToday ? 'var(--accent-brass)' : 'var(--ink-muted)' }}
+                    >
                       {d.minutes || ''}
                     </span>
                     <div className="flex h-20 w-full items-end justify-center">
@@ -455,12 +438,17 @@ export function PomodoroSurface() {
                         className="w-full max-w-7 rounded-t-lg transition-all"
                         style={{
                           height: `${hPct}%`,
-                          background: isToday ? 'var(--btn-primary-bg, var(--accent-brass))' : 'var(--accent-brass-soft)',
+                          background: isToday
+                            ? 'var(--btn-primary-bg, var(--accent-brass))'
+                            : 'var(--accent-brass-soft)',
                           boxShadow: isToday ? '0 0 12px var(--accent-glow)' : 'none',
                         }}
                       />
                     </div>
-                    <span className="font-mono-num text-[10px] font-medium" style={{ color: isToday ? 'var(--accent-brass-bright)' : 'var(--ink-muted)' }}>
+                    <span
+                      className="font-mono-num text-[10px] font-medium"
+                      style={{ color: isToday ? 'var(--accent-brass-bright)' : 'var(--ink-muted)' }}
+                    >
                       {d.label}
                     </span>
                   </div>
@@ -495,7 +483,7 @@ export function PomodoroSurface() {
                         {log.taskTitle || (lang === 'zh' ? '自由专注' : 'Free focus')}
                       </div>
                       <div className="font-mono-num text-[10px]" style={{ color: 'var(--ink-muted)' }}>
-                        {log.day}
+                        {displayDate(log.day, lang, 'agenda')}
                       </div>
                     </div>
                     <span
@@ -518,10 +506,18 @@ export function PomodoroSurface() {
 const HOLD_UNLOCK_MS = 2500;
 
 export function ZenFocusOverlay() {
+  const { data, zenOpen } = useWorkbench();
+  const p = data.pomo;
+  const isFocusLocked =
+    data.settings.focusLock && p.phase === 'focus' && (p.status === 'running' || p.status === 'paused');
+
+  if (!zenOpen && !isFocusLocked) return null;
+  return <ZenFocusModal isFocusLocked={isFocusLocked} />;
+}
+
+function ZenFocusModal({ isFocusLocked }: { isFocusLocked: boolean }) {
   const {
     data,
-    remainingMs,
-    zenOpen,
     setZenOpen,
     startOrResumePomo,
     pausePomo,
@@ -533,12 +529,8 @@ export function ZenFocusOverlay() {
   } = useWorkbench();
 
   const p = data.pomo;
-  const isFocusLocked =
-    data.settings.focusLock &&
-    p.phase === 'focus' &&
-    (p.status === 'running' || p.status === 'paused');
-
-  const visible = zenOpen || isFocusLocked;
+  const remainingMs = useRemainingMs(p);
+  const visible = true;
 
   const [holdPct, setHoldPct] = useState(0);
   const [holding, setHolding] = useState(false);
@@ -596,7 +588,7 @@ export function ZenFocusOverlay() {
   const frac = Math.max(0, Math.min(1, remainingMs / (p.plannedSec * 1000 || 1)));
   const isBreak = p.phase !== 'focus';
   const boundTask = data.tasks.find((item) => item.id === p.taskId);
-  const currentTrack = MUSIC_TRACKS[data.settings.music.trackIndex] ?? MUSIC_TRACKS[0];
+  const currentTrack = MUSIC_TRACKS[musicIndex(data.settings.music.trackIndex)];
   const isTouchDevice = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0;
 
   const beginHoldUnlock = () => {
@@ -627,12 +619,13 @@ export function ZenFocusOverlay() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center p-6 backdrop-blur-xl animate-fade-up select-none"
+      className="immersion fixed inset-0 z-50 flex flex-col items-center justify-center p-6 select-none"
       style={{ background: 'var(--zen-backdrop)' }}
       onClick={() => {
         if (!isFocusLocked) setZenOpen(false);
       }}
     >
+      <RoomArt tide={data.settings.sanctuaryScene === 'whale-bedroom'} />
       {/* Top status badge / Close button */}
       {isFocusLocked ? (
         <div
@@ -649,6 +642,7 @@ export function ZenFocusOverlay() {
       ) : (
         <button
           onClick={() => setZenOpen(false)}
+          aria-label={lang === 'zh' ? '关闭' : 'Close zen focus'}
           className="absolute right-6 top-6 rounded-xl border p-2.5 transition-colors hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] cursor-pointer"
           style={{
             background: 'var(--bg-surface)',
@@ -660,18 +654,24 @@ export function ZenFocusOverlay() {
         </button>
       )}
 
-      <div className="flex flex-col items-center gap-6" onClick={(e) => e.stopPropagation()}>
+      <div className="zen-controls flex flex-col items-center gap-6" onClick={(e) => e.stopPropagation()}>
         <div className="relative flex items-center justify-center">
           <SegmentedRing fraction={frac} isBreak={isBreak} size={340} />
           <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="font-mono-num text-6xl font-semibold tracking-tight" style={{ color: 'var(--ink-primary)' }}>
+            <span
+              className="font-mono-num text-6xl font-semibold tracking-tight"
+              style={{ color: 'var(--ink-primary)' }}
+            >
               {formatMMSS(remainingMs)}
             </span>
             <span
               className="mt-2.5 text-xs font-semibold uppercase tracking-[0.24em]"
               style={{ color: isBreak ? 'var(--accent-sage)' : 'var(--accent-brass)' }}
             >
-              {isBreak ? t(lang, 'phaseShort') : t(lang, 'phaseFocus')} · {p.round}/{data.settings.rounds}
+              {isBreak
+                ? t(lang, p.phase === 'long_break' ? 'phaseLong' : 'phaseShort')
+                : t(lang, 'phaseFocus')}{' '}
+              · {p.round}/{data.settings.rounds}
             </span>
             {boundTask && (
               <span className="mt-2 max-w-[240px] truncate text-xs" style={{ color: 'var(--ink-secondary)' }}>
@@ -691,7 +691,11 @@ export function ZenFocusOverlay() {
             style={isBreak ? { background: 'var(--accent-sage)', color: 'var(--ink-on-sage)' } : undefined}
           >
             {p.status === 'running' ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-            {p.status === 'running' ? t(lang, 'btnPause') : p.status === 'paused' ? t(lang, 'btnResume') : t(lang, 'btnStart')}
+            {p.status === 'running'
+              ? t(lang, 'btnPause')
+              : p.status === 'paused'
+                ? t(lang, 'btnResume')
+                : t(lang, 'btnStart')}
           </button>
 
           {!isFocusLocked && (
@@ -769,13 +773,19 @@ export function ZenFocusOverlay() {
                 }}
               />
               <span className="relative z-10 inline-flex items-center gap-2">
-                <LockOpen className="h-3.5 w-3.5" style={{ color: holding ? 'var(--accent-vermilion)' : 'var(--ink-muted)' }} />
+                <LockOpen
+                  className="h-3.5 w-3.5"
+                  style={{ color: holding ? 'var(--accent-vermilion)' : 'var(--ink-muted)' }}
+                />
                 {holding ? t(lang, 'focusLockUnlocking') : t(lang, 'focusLockHold')}
               </span>
             </button>
 
             {isTouchDevice && (
-              <p className="max-w-xs text-center text-[11px] leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
+              <p
+                className="max-w-xs text-center text-[11px] leading-relaxed"
+                style={{ color: 'var(--ink-muted)' }}
+              >
                 {t(lang, 'focusLockGuidedTip')}
               </p>
             )}

@@ -56,7 +56,7 @@ export function TideRoomParticles({
     if (!ctx) return;
 
     // Always render at 2x QHD (2048x1144) so particles stay crisp even when stage scales up on desktop monitors
-    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 2), 2.5);
+    const dpr = Math.max(1.25, Math.min(2, (window.innerWidth / 1024) * window.devicePixelRatio));
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -122,7 +122,7 @@ export function TideRoomParticles({
       ],
       [-4.2, -1.6],
       [-1.2, 1.4],
-      [0.20, 0.52],
+      [0.2, 0.52],
     );
 
     // 2) Warm amber motes near the bedside glass orb lamp & bed canopy
@@ -174,7 +174,7 @@ export function TideRoomParticles({
       ],
       [-1.8, -0.5],
       [-1.0, 1.0],
-      [0.10, 0.24],
+      [0.1, 0.24],
     );
 
     const drawWarmLampBreath = (t: number) => {
@@ -182,11 +182,27 @@ export function TideRoomParticles({
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
 
+      // Reflected water light spills past the lower porthole onto the bed and floor.
+      for (let i = 0; i < 6; i++) {
+        const phase = t * 0.54 + i * 1.67;
+        ctx.save();
+        ctx.translate(442 + i * 35 + 22 * Math.sin(phase), 352 + i * 23 + 7 * Math.cos(phase));
+        ctx.rotate(-0.15 + 0.06 * Math.sin(phase));
+        ctx.scale(112 + i * 8, 11 + 5 * Math.cos(phase));
+        ctx.globalAlpha = 0.08 + 0.06 * Math.sin(phase + 0.4);
+        const water = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+        water.addColorStop(0, '#83e4ff');
+        water.addColorStop(1, 'rgba(65,164,224,0)');
+        ctx.fillStyle = water;
+        ctx.fillRect(-1, -1, 2, 2);
+        ctx.restore();
+      }
+
       // Soft breathing halo around hanging paper lanterns
-      const p1 = 0.72 + 0.28 * Math.sin(t * 0.55);
+      const p1 = 0.68 + 0.32 * Math.sin(t * 0.55);
       const g1 = ctx.createRadialGradient(365, 118, 12, 365, 118, 148);
-      g1.addColorStop(0, `rgba(255, 206, 134, ${(0.075 * p1).toFixed(4)})`);
-      g1.addColorStop(0.55, `rgba(240, 168, 88, ${(0.028 * p1).toFixed(4)})`);
+      g1.addColorStop(0, `rgba(255, 206, 134, ${(0.2 * p1).toFixed(4)})`);
+      g1.addColorStop(0.55, `rgba(240, 168, 88, ${(0.076 * p1).toFixed(4)})`);
       g1.addColorStop(1, 'rgba(240, 168, 88, 0)');
       ctx.fillStyle = g1;
       ctx.beginPath();
@@ -196,8 +212,8 @@ export function TideRoomParticles({
       // Soft breathing halo around bedside glass orb lamp
       const p2 = 0.76 + 0.24 * Math.sin(t * 0.68 + 1.4);
       const g2 = ctx.createRadialGradient(78, 378, 8, 78, 378, 96);
-      g2.addColorStop(0, `rgba(255, 200, 120, ${(0.095 * p2).toFixed(4)})`);
-      g2.addColorStop(0.55, `rgba(235, 155, 76, ${(0.032 * p2).toFixed(4)})`);
+      g2.addColorStop(0, `rgba(255, 200, 120, ${(0.185 * p2).toFixed(4)})`);
+      g2.addColorStop(0.55, `rgba(235, 155, 76, ${(0.07 * p2).toFixed(4)})`);
       g2.addColorStop(1, 'rgba(235, 155, 76, 0)');
       ctx.fillStyle = g2;
       ctx.beginPath();
@@ -261,9 +277,11 @@ export function TideRoomParticles({
 
     let rafId = 0;
     const start = performance.now();
+    let last = -Infinity;
     const tick = (now: number) => {
       rafId = requestAnimationFrame(tick);
-      if (document.hidden) return;
+      if (document.hidden || now - last < 24) return;
+      last = now;
       const elapsedSec = ((now - start) / 1000) * speed;
       render(elapsedSec);
     };

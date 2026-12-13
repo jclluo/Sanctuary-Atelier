@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import type { Lang } from '@/types';
+import { getCachedImage, loadCachedImage } from '@/lib/sceneAssets';
 
 export type ClaudeAnchorId = 'desk' | 'window' | 'gallery';
 
@@ -31,7 +32,6 @@ interface ClaudeRigSpec {
   h: number;
   bodySrc: string;
   blinkSkinSrc: string;
-  bangsSrc: string;
   /** Y coordinate in sprite local px below which sprite stays pinned to chair/floor */
   pinY: number;
   /** Subtle breeze micro-sway amplitude on hair/ribbons */
@@ -46,30 +46,29 @@ interface ClaudeRigSpec {
   shadows: ReadonlyArray<{ left: number; top: number; w: number; h: number; opacity: number }>;
 }
 
-const RIGS: Record<ClaudeAnchorId, ClaudeRigSpec> = {
+const SOURCE_RIGS: Record<ClaudeAnchorId, ClaudeRigSpec> = {
   desk: {
-    left: 188,
-    top: 228,
-    w: 244,
-    h: 308,
+    left: 224,
+    top: 294,
+    w: 184,
+    h: 224,
     bodySrc: '/assets/scenes/claude/rig/A_body.png',
     blinkSkinSrc: '/assets/scenes/claude/rig/A_blink_skin.png',
-    bangsSrc: '/assets/scenes/claude/rig/A_bangs.png',
-    pinY: 162,
-    breezeAmp: 0.45,
-    skinRgb: [249, 225, 201],
-    lashRgb: [64, 40, 28],
+    pinY: 112,
+    breezeAmp: 0.42,
+    skinRgb: [246, 201, 176],
+    lashRgb: [62, 36, 24],
     eyes: [
-      { x: 113.0, y: 47.4, rx: 5.2, ry: 3.0, rot: 0.08 },
-      { x: 127.6, y: 49.4, rx: 4.5, ry: 2.9, rot: 0.08 },
+      { x: 43.5, y: 42.67, rx: 4.1, ry: 2.25, rot: -0.22 },
+      { x: 55.83, y: 39.67, rx: 3.25, ry: 2.2, rot: -0.3 },
     ],
     cheeks: [
-      [108.5, 53.5],
-      [129.0, 55.2],
+      [42.2, 46.5],
+      [56.5, 43.5],
     ],
-    hitHead: { x: 86, y: 12, w: 58, h: 58 },
-    hitBook: { x: 146, y: 122, w: 66, h: 46 },
-    hitBody: { x: 64, y: 74, w: 86, h: 146 },
+    hitHead: { x: 24, y: 14, w: 46, h: 48 },
+    hitBook: { x: 80, y: 68, w: 54, h: 32 },
+    hitBody: { x: 22, y: 62, w: 120, h: 145 },
     // Seated in-scene render already carries natural rug & chair shadows
     shadows: [],
   },
@@ -80,14 +79,13 @@ const RIGS: Record<ClaudeAnchorId, ClaudeRigSpec> = {
     h: 220,
     bodySrc: '/assets/scenes/claude/rig/B_body.png',
     blinkSkinSrc: '/assets/scenes/claude/rig/B_blink_skin.png',
-    bangsSrc: '/assets/scenes/claude/rig/B_bangs.png',
     pinY: 186,
     breezeAmp: 1.4,
     skinRgb: [234, 207, 181],
     lashRgb: [66, 38, 24],
     eyes: [
-      { x: 87.7, y: 23.2, rx: 3.2, ry: 1.9, rot: -0.18 },
-      { x: 97.8, y: 20.5, rx: 3.5, ry: 2.0, rot: -0.18 },
+      { x: 87, y: 23.8, rx: 2.88, ry: 1.62, rot: -0.12 },
+      { x: 95.97, y: 20.63, rx: 3, ry: 1.76, rot: -0.3 },
     ],
     cheeks: [
       [85.4, 27.0],
@@ -108,14 +106,13 @@ const RIGS: Record<ClaudeAnchorId, ClaudeRigSpec> = {
     h: 246,
     bodySrc: '/assets/scenes/claude/rig/C_body.png',
     blinkSkinSrc: '/assets/scenes/claude/rig/C_blink_skin.png',
-    bangsSrc: '/assets/scenes/claude/rig/C_bangs.png',
     pinY: 211,
     breezeAmp: 0.85,
     skinRgb: [239, 206, 181],
     lashRgb: [64, 36, 22],
     eyes: [
-      { x: 82.1, y: 24.9, rx: 3.5, ry: 2.2, rot: -0.22 },
-      { x: 91.9, y: 22.0, rx: 3.8, ry: 2.3, rot: -0.22 },
+      { x: 79.49, y: 26.36, rx: 2.94, ry: 1.79, rot: -0.17 },
+      { x: 89.75, y: 22.79, rx: 3.28, ry: 1.94, rot: -0.32 },
     ],
     cheeks: [
       [79.6, 29.1],
@@ -131,6 +128,63 @@ const RIGS: Record<ClaudeAnchorId, ClaudeRigSpec> = {
   },
 };
 
+// Crown to chin in the original transparent artwork. Scale the standing
+// poses to the desk portrait without moving their shoe contact points.
+const deskHeadHeight = (112 / 672) * SOURCE_RIGS.desk.h;
+function standingRig(
+  pose: ClaudeRigSpec,
+  headPixels: number,
+  imageHeight: number,
+  shoeX: number,
+): ClaudeRigSpec {
+  const scale = deskHeadHeight / ((pose.h * headPixels) / imageHeight);
+  const floor = pose.top + pose.h;
+  const pivot = pose.left + shoeX;
+  const box = (b: ClaudeRigSpec['hitHead']) => ({
+    x: b.x * scale,
+    y: b.y * scale,
+    w: b.w * scale,
+    h: b.h * scale,
+  });
+  const eye = (e: EyeSpec) => ({
+    x: e.x * scale,
+    y: e.y * scale,
+    rx: e.rx * scale,
+    ry: e.ry * scale,
+    rot: e.rot,
+  });
+  const point = ([x, y]: [number, number]): [number, number] => [x * scale, y * scale];
+  return {
+    ...pose,
+    left: pivot - shoeX * scale,
+    top: floor - pose.h * scale,
+    w: pose.w * scale,
+    h: pose.h * scale,
+    pinY: pose.pinY * scale,
+    eyes: [eye(pose.eyes[0]), eye(pose.eyes[1])],
+    cheeks: [point(pose.cheeks[0]), point(pose.cheeks[1])],
+    hitHead: box(pose.hitHead),
+    hitBook: box(pose.hitBook),
+    hitBody: box(pose.hitBody),
+    shadows: pose.shadows.map((sh) => ({
+      ...sh,
+      left: pivot + (sh.left - pivot) * scale,
+      w: sh.w * scale,
+    })),
+  };
+}
+
+const RIGS = {
+  desk: SOURCE_RIGS.desk,
+  window: standingRig(SOURCE_RIGS.window, 106, 786, 85),
+  gallery: standingRig(SOURCE_RIGS.gallery, 118, 882, 82),
+};
+
+export function claudeHeartPosition(anchor: ClaudeAnchorId) {
+  const { left, top, hitHead } = RIGS[anchor];
+  return { x: left + hitHead.x + hitHead.w / 2, y: top + hitHead.y - 8 };
+}
+
 const LINES = {
   en: {
     head: [
@@ -145,7 +199,7 @@ const LINES = {
     ],
     body: [
       'Everything on the desk is arranged cleanly. Ready whenever you are.',
-      'Click the gilded wall clock whenever you wish to step into the Reading Room.',
+      'The little book beneath the clock opens the Reading Room.',
       'The courtyard breeze feels lovely today, does it not?',
     ],
   },
@@ -162,7 +216,7 @@ const LINES = {
     ],
     body: [
       '书桌已经收拾得一尘不染，随时可以开始专注。',
-      '如果想去安静点的地方，点左墙的鎏金天文钟就能去阅读室。',
+      '点一下挂钟下的小书，就能去阅读室。',
       '庭院吹进来的晨风很舒服呢。',
     ],
   },
@@ -170,15 +224,6 @@ const LINES = {
 
 function pick(list: string[]) {
   return list[Math.floor(Math.random() * list.length)] ?? '';
-}
-
-function loadImg(src: string): Promise<HTMLImageElement | null> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
-    img.src = src;
-  });
 }
 
 type Spring = { x: number; v: number; t: number; k: number };
@@ -189,6 +234,31 @@ const stepSpring = (s: Spring, dt: number) => {
   s.x += s.v * dt;
 };
 
+// Local contours in the original face crops. Follow the fringe on each side
+// so a moving eyelid never repaints the adjacent hair or eyebrow.
+const eyelids = {
+  desk: {
+    x: 110,
+    y: 104,
+    w: 552,
+    h: 672,
+    path: 'M9 26Q16 14 28 17L34 22Q22 40 11 29Z M46 17Q57 3 65 8L66 13Q57 29 46 20Z',
+  },
+  window: {
+    x: 288,
+    y: 58,
+    w: 588,
+    h: 786,
+    path: 'M14 26Q21 19 27 23L32 26Q28 36 17 31Z M43 20Q50 9 61 10L62 15Q56 26 43 21Z',
+  },
+  gallery: {
+    x: 263,
+    y: 66,
+    w: 612,
+    h: 882,
+    path: 'M12 28Q20 19 28 23L33 27Q29 36 16 34Z M46 19Q54 8 65 9L66 14Q61 26 46 22Z',
+  },
+};
 const PAD = 24;
 
 export const ClaudeLibraryLivingCanvas = forwardRef<ClaudeLibraryHandle, ClaudeLibraryLivingCanvasProps>(
@@ -232,22 +302,24 @@ export const ClaudeLibraryLivingCanvas = forwardRef<ClaudeLibraryHandle, ClaudeL
 
       const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-      let bodyImg: HTMLImageElement | null = null;
-      let blinkSkinImg: HTMLImageElement | null = null;
-      let bangsImg: HTMLImageElement | null = null;
+      let bodyImg: HTMLImageElement | null = getCachedImage(spec.bodySrc);
+      let blinkSkinImg: HTMLImageElement | null = getCachedImage(spec.blinkSkinSrc);
       let cancelled = false;
 
-      Promise.all([
-        loadImg(spec.bodySrc).then((im) => {
-          if (!cancelled) bodyImg = im;
-        }),
-        loadImg(spec.blinkSkinSrc).then((im) => {
-          if (!cancelled) blinkSkinImg = im;
-        }),
-        loadImg(spec.bangsSrc).then((im) => {
-          if (!cancelled) bangsImg = im;
-        }),
-      ]);
+      if (!bodyImg || !blinkSkinImg) {
+        void Promise.all([
+          bodyImg
+            ? Promise.resolve()
+            : loadCachedImage(spec.bodySrc).then((im) => {
+                if (!cancelled) bodyImg = im;
+              }),
+          blinkSkinImg
+            ? Promise.resolve()
+            : loadCachedImage(spec.blinkSkinSrc).then((im) => {
+                if (!cancelled) blinkSkinImg = im;
+              }),
+        ]);
+      }
 
       const swayS = makeSpring(0, 18);
       const nodS = makeSpring(0, 34);
@@ -265,7 +337,7 @@ export const ClaudeLibraryLivingCanvas = forwardRef<ClaudeLibraryHandle, ClaudeL
 
       function bodyOffsetAt(ly: number, t: number): [number, number] {
         if (ly >= spec.pinY) return [0, 0];
-        const u = Math.min(1, (spec.pinY - ly) / Math.max(1, spec.pinY));
+        const u = Math.min(1, (spec.pinY - ly) / Math.max(1, spec.pinY - spec.hitHead.y - spec.hitHead.h));
         const ease = u * u * (3 - 2 * u);
         const breatheY = -Math.sin(t * 1.4) * (anchor === 'desk' ? 0.95 : 1.35) * ease;
         const idleSwayX = Math.sin(t * 0.78 + 0.5) * spec.breezeAmp * ease;
@@ -274,27 +346,41 @@ export const ClaudeLibraryLivingCanvas = forwardRef<ClaudeLibraryHandle, ClaudeL
 
       function drawElasticBody(t: number) {
         if (!ctx || !bodyImg) return;
-        const strips = 30;
-        const shSrc = bodyImg.naturalHeight / strips;
-        const dh = spec.h / strips;
-
-        for (let i = 0; i < strips; i++) {
-          const ly = (i + 0.5) * dh;
-          const [dx, dy] = bodyOffsetAt(ly, t);
+        // Face, eyelids and fringe share one transform. Only the torso flexes.
+        const head = spec.hitHead.y + spec.hitHead.h;
+        const [hx, hy] = bodyOffsetAt(0, t);
+        const ratio = bodyImg.naturalHeight / spec.h;
+        ctx.drawImage(
+          bodyImg,
+          0,
+          0,
+          bodyImg.naturalWidth,
+          (head + 0.5) * ratio,
+          PAD + hx,
+          PAD + hy,
+          spec.w,
+          head + 0.5,
+        );
+        const dh = (spec.h - head) / 30;
+        for (let i = 0; i < 30; i++) {
+          const y = head + i * dh;
+          const [dx, dy] = bodyOffsetAt(y + dh / 2, t);
           ctx.drawImage(
             bodyImg,
             0,
-            i * shSrc,
+            y * ratio,
             bodyImg.naturalWidth,
-            shSrc + 0.6,
+            (dh + 0.55) * ratio,
             PAD + dx,
-            PAD + i * dh + dy,
+            PAD + y + dy,
             spec.w,
-            dh + 0.7,
+            dh + 0.55,
           );
         }
       }
 
+      const contour = eyelids[anchor];
+      const mask = new Path2D(contour.path);
       function drawEyesAndBlush(t: number, blinkAmt: number, happyAmt: number) {
         if (!ctx) return;
 
@@ -315,88 +401,56 @@ export const ClaudeLibraryLivingCanvas = forwardRef<ClaudeLibraryHandle, ClaudeL
           }
         }
 
-        // 2) Live2D top-to-bottom eyelid lowering with front orange bangs preserved
-        const closeAmt = Math.max(blinkAmt, happyAmt);
-        if (closeAmt <= 0.025) return;
-
-        const [sr, sg, sb] = spec.skinRgb;
-        const [lr, lg, lb] = spec.lashRgb;
-        const isHappySmile = happyAmt > 0.45;
-
-        for (const eye of spec.eyes) {
-          const [dx, dy] = bodyOffsetAt(eye.y, t);
-          const ex = PAD + eye.x + dx;
-          const ey = PAD + eye.y + dy;
-
+        const close = Math.max(blinkAmt, happyAmt);
+        if (close < 0.01) return;
+        const [dx, dy] = bodyOffsetAt(0, t);
+        ctx.save();
+        ctx.translate(PAD + dx, PAD + dy);
+        ctx.scale(spec.w / contour.w, spec.h / contour.h);
+        ctx.translate(contour.x, contour.y);
+        ctx.clip(mask);
+        ctx.translate(-contour.x, -contour.y);
+        ctx.scale(contour.w / spec.w, contour.h / spec.h);
+        for (const { x, y, rx, ry, rot } of spec.eyes) {
           ctx.save();
-          ctx.translate(ex, ey);
-          ctx.rotate(eye.rot);
+          ctx.translate(x, y);
+          ctx.rotate(rot);
+          ctx.scale(rx, ry);
+          // Sweep a curved mask across the iris, including the outer lash tips.
+          const edge = -1.42 + 2.95 * close;
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(-1.35, -1.6);
+          ctx.lineTo(1.35, -1.6);
+          ctx.lineTo(1.35, edge);
+          ctx.quadraticCurveTo(0, edge - 0.6 * (1 - close), -1.35, edge);
+          ctx.clip();
 
+          const tint = ctx.createLinearGradient(0, -1.4, 0, 1.4);
+          tint.addColorStop(0, 'rgb(' + spec.skinRgb.map((v) => v - 20) + ')');
+          tint.addColorStop(1, 'rgb(' + spec.skinRgb + ')');
+          ctx.fillStyle = tint;
+          ctx.fillRect(-1.4, -1.5, 2.8, 3);
           if (blinkSkinImg) {
-            const clipW = eye.rx * 2.8;
-            const topY = -eye.ry * 1.45;
-            const sweepH = eye.ry * 2.9 * closeAmt;
-            ctx.beginPath();
-            ctx.rect(-clipW * 0.5, topY, clipW, sweepH);
-            ctx.clip();
-            ctx.rotate(-eye.rot);
-            ctx.translate(-ex, -ey);
-            ctx.drawImage(blinkSkinImg, PAD + dx, PAD + dy, spec.w, spec.h);
-          } else {
-            const lidH = eye.ry * 2.2 * closeAmt;
-            ctx.fillStyle = `rgba(${sr}, ${sg}, ${sb}, ${Math.min(1, closeAmt * 1.15).toFixed(3)})`;
-            ctx.beginPath();
-            ctx.ellipse(0, -eye.ry + lidH * 0.5, eye.rx * 1.1, Math.max(0.5, lidH * 0.55), 0, 0, Math.PI * 2);
-            ctx.fill();
+            ctx.globalAlpha = 0.55;
+            ctx.scale(1 / rx, 1 / ry);
+            ctx.rotate(-rot);
+            ctx.drawImage(blinkSkinImg, -x, -y, spec.w, spec.h);
           }
+          ctx.restore();
+          const lid = Math.min(edge, 0.12);
+          const arch = lid - 0.4 + close * 1.1 - happyAmt * 1.6;
+          ctx.fillStyle = 'rgb(' + spec.lashRgb + ')';
+          ctx.globalAlpha = Math.min(1, close * 3);
+          ctx.beginPath();
+          ctx.moveTo(-1, lid - 0.12);
+          ctx.quadraticCurveTo(0, arch - 0.41, 1, lid - 0.12);
+          ctx.quadraticCurveTo(0, arch + 0.41, -1, lid - 0.12);
+          ctx.fill();
           ctx.restore();
         }
 
-        const lashAlpha = Math.min(1, Math.max(0, (closeAmt - 0.14) / 0.32));
-        if (lashAlpha > 0.02) {
-          for (const eye of spec.eyes) {
-            const [dx, dy] = bodyOffsetAt(eye.y, t);
-            const ex = PAD + eye.x + dx;
-            const ey = PAD + eye.y + dy;
-
-            ctx.save();
-            ctx.translate(ex, ey);
-            ctx.rotate(eye.rot);
-
-            ctx.strokeStyle = `rgba(${lr}, ${lg}, ${lb}, ${lashAlpha.toFixed(3)})`;
-            ctx.lineWidth = isHappySmile ? 1.15 : 1.0;
-            ctx.lineCap = 'round';
-            ctx.beginPath();
-            if (isHappySmile) {
-              const yBase = eye.ry * 0.25;
-              ctx.moveTo(-eye.rx * 0.88, yBase);
-              ctx.quadraticCurveTo(0, -eye.ry * 0.78, eye.rx * 0.88, yBase);
-            } else {
-              const yMid = (-0.62 + 0.96 * closeAmt) * eye.ry;
-              const bend = (-0.34 + 0.76 * closeAmt) * eye.ry;
-              ctx.moveTo(-eye.rx * 0.88, yMid);
-              ctx.quadraticCurveTo(0, yMid + bend, eye.rx * 0.88, yMid - 0.08);
-            }
-            ctx.stroke();
-
-            if (!isHappySmile && closeAmt > 0.65) {
-              const creaseA = ((closeAmt - 0.65) / 0.35) * 0.2;
-              ctx.strokeStyle = `rgba(${lr}, ${lg}, ${lb}, ${creaseA.toFixed(3)})`;
-              ctx.lineWidth = 0.55;
-              ctx.beginPath();
-              ctx.moveTo(-eye.rx * 0.56, -eye.ry * 0.34);
-              ctx.quadraticCurveTo(0, -eye.ry * 0.56, eye.rx * 0.56, -eye.ry * 0.34);
-              ctx.stroke();
-            }
-            ctx.restore();
-          }
-        }
-
-        if (bangsImg) {
-          const avgEyeY = (spec.eyes[0].y + spec.eyes[1].y) * 0.5;
-          const [dx, dy] = bodyOffsetAt(avgEyeY, t);
-          ctx.drawImage(bangsImg, PAD + dx, PAD + dy, spec.w, spec.h);
-        }
+        ctx.restore();
       }
 
       const frame = (now: number) => {
@@ -451,7 +505,7 @@ export const ClaudeLibraryLivingCanvas = forwardRef<ClaudeLibraryHandle, ClaudeL
             doubleBlink = Math.random() < 0.2;
           }
           if (blinkProgress >= 0) {
-            const blinkDur = 0.21;
+            const blinkDur = 0.245;
             blinkProgress += dt / blinkDur;
             if (blinkProgress >= 1) {
               blinkProgress = -1;
@@ -459,16 +513,16 @@ export const ClaudeLibraryLivingCanvas = forwardRef<ClaudeLibraryHandle, ClaudeL
               doubleBlink = false;
             } else if (blinkProgress < 0.34) {
               const u = blinkProgress / 0.34;
-              blinkAmt = 1 - (1 - u) * (1 - u);
+              blinkAmt = u * u * (3 - 2 * u);
             } else if (blinkProgress < 0.48) {
               blinkAmt = 1;
             } else {
               const u = (blinkProgress - 0.48) / 0.52;
-              blinkAmt = Math.cos(u * Math.PI * 0.5);
+              blinkAmt = 1 - u * u * (3 - 2 * u);
             }
           }
         }
-        const happyAmt = isHappy ? Math.min(1, blushS.x * 1.25) : 0;
+        const happyAmt = Math.min(1, Math.max(0, blushS.x * 1.25));
 
         ctx.clearRect(0, 0, cw, ch);
         drawElasticBody(simT);
@@ -487,7 +541,8 @@ export const ClaudeLibraryLivingCanvas = forwardRef<ClaudeLibraryHandle, ClaudeL
       reactRef.current.nodImpulse = 24;
       const { lang: l, onSpeak: say, onSpawnHeart: heart } = callbacksRef.current;
       say(pick(LINES[l].head));
-      heart(spec.left + spec.hitHead.x + spec.hitHead.w * 0.5, spec.top + spec.hitHead.y + 6);
+      const { x, y } = claudeHeartPosition(anchor);
+      heart(x, y);
     };
 
     const handleTapBook = () => {
@@ -522,6 +577,7 @@ export const ClaudeLibraryLivingCanvas = forwardRef<ClaudeLibraryHandle, ClaudeL
 
         <canvas
           ref={canvasRef}
+          data-claude-pose={anchor}
           aria-hidden="true"
           className="pointer-events-none absolute z-20 select-none"
           style={{
@@ -552,7 +608,7 @@ export const ClaudeLibraryLivingCanvas = forwardRef<ClaudeLibraryHandle, ClaudeL
             type="button"
             onClick={handleTapBook}
             aria-label={lang === 'zh' ? '查看 Claude 的书' : 'Inspect book'}
-            className="pointer-events-auto absolute cursor-pointer rounded-lg"
+            className="pointer-events-auto absolute z-10 cursor-pointer rounded-lg"
             style={{
               left: spec.hitBook.x,
               top: spec.hitBook.y,

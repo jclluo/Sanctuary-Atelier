@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { getCachedImage, loadCachedImage } from '@/lib/sceneAssets';
 
 export interface UnderwaterWindowProps {
   /** Base URL path to the extracted 2.5D layer folder (contains water_bg.png, whale.png, jelly_0..5.png) */
@@ -56,25 +57,90 @@ interface FishSchool {
   fish: Fish[];
 }
 
-const WHALE_META = { file: 'whale.png', x: 176, y: 159, w: 152, h: 74 };
+// One ocean timeline for the dashboard preview and the full room.
+let oceanStart: number | undefined;
+const WHALE_META = { file: 'whale.png', w: 152, h: 74 };
 
 const JELLIES_META: JellyConfig[] = [
-  { file: 'jelly_0.png', x: 103, y: 161, w: 44, h: 56, phase: 0.2, driftAmpY: 6.5, driftAmpX: 2.8, driftSpeed: 0.36, pulseSpeed: 1.05, glowAlpha: 0.22 },
-  { file: 'jelly_1.png', x: 69,  y: 186, w: 30, h: 42, phase: 1.8, driftAmpY: 5.5, driftAmpX: 2.2, driftSpeed: 0.31, pulseSpeed: 0.96, glowAlpha: 0.16 },
-  { file: 'jelly_2.png', x: 108, y: 215, w: 37, h: 31, phase: 3.3, driftAmpY: 4.8, driftAmpX: 2.4, driftSpeed: 0.39, pulseSpeed: 1.14, glowAlpha: 0.15 },
-  { file: 'jelly_3.png', x: 57,  y: 228, w: 39, h: 31, phase: 4.7, driftAmpY: 4.2, driftAmpX: 1.8, driftSpeed: 0.29, pulseSpeed: 1.02, glowAlpha: 0.13 },
-  { file: 'jelly_4.png', x: 79,  y: 249, w: 35, h: 33, phase: 2.5, driftAmpY: 3.8, driftAmpX: 1.6, driftSpeed: 0.26, pulseSpeed: 0.92, glowAlpha: 0.10 },
-  { file: 'jelly_5.png', x: 55,  y: 170, w: 24, h: 24, phase: 5.4, driftAmpY: 3.5, driftAmpX: 1.5, driftSpeed: 0.33, pulseSpeed: 1.08, glowAlpha: 0.09 },
+  {
+    file: 'jelly_0.png',
+    x: 103,
+    y: 161,
+    w: 44,
+    h: 56,
+    phase: 0.2,
+    driftAmpY: 6.5,
+    driftAmpX: 2.8,
+    driftSpeed: 0.36,
+    pulseSpeed: 1.05,
+    glowAlpha: 0.22,
+  },
+  {
+    file: 'jelly_1.png',
+    x: 69,
+    y: 186,
+    w: 30,
+    h: 42,
+    phase: 1.8,
+    driftAmpY: 5.5,
+    driftAmpX: 2.2,
+    driftSpeed: 0.31,
+    pulseSpeed: 0.96,
+    glowAlpha: 0.16,
+  },
+  {
+    file: 'jelly_2.png',
+    x: 108,
+    y: 215,
+    w: 37,
+    h: 31,
+    phase: 3.3,
+    driftAmpY: 4.8,
+    driftAmpX: 2.4,
+    driftSpeed: 0.39,
+    pulseSpeed: 1.14,
+    glowAlpha: 0.15,
+  },
+  {
+    file: 'jelly_3.png',
+    x: 57,
+    y: 228,
+    w: 39,
+    h: 31,
+    phase: 4.7,
+    driftAmpY: 4.2,
+    driftAmpX: 1.8,
+    driftSpeed: 0.29,
+    pulseSpeed: 1.02,
+    glowAlpha: 0.13,
+  },
+  {
+    file: 'jelly_4.png',
+    x: 79,
+    y: 249,
+    w: 35,
+    h: 33,
+    phase: 2.5,
+    driftAmpY: 3.8,
+    driftAmpX: 1.6,
+    driftSpeed: 0.26,
+    pulseSpeed: 0.92,
+    glowAlpha: 0.1,
+  },
+  {
+    file: 'jelly_5.png',
+    x: 55,
+    y: 170,
+    w: 24,
+    h: 24,
+    phase: 5.4,
+    driftAmpY: 3.5,
+    driftAmpX: 1.5,
+    driftSpeed: 0.33,
+    pulseSpeed: 1.08,
+    glowAlpha: 0.09,
+  },
 ];
-
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = src;
-  });
-}
 
 /**
  * Hybrid 2.5D Painterly Underwater Window (Plan B + Plan A lighting/caustics).
@@ -102,8 +168,7 @@ export function UnderwaterWindow({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Supersample at 3x (1020x1020) so the window stays razor-sharp when the 1024x572 stage scales up on 1440p/4K screens
-    const dpr = 3;
+    const dpr = Math.min(3, Math.max(1.6, (window.innerWidth / 1024) * window.devicePixelRatio));
     canvas.width = Math.round(size * dpr);
     canvas.height = Math.round(size * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -161,20 +226,30 @@ export function UnderwaterWindow({
       },
     ];
 
-    let waterBgImg: HTMLImageElement | null = null;
-    let whaleImg: HTMLImageElement | null = null;
-    const jellyImgs: (HTMLImageElement | null)[] = JELLIES_META.map(() => null);
+    let waterBgImg: HTMLImageElement | null = getCachedImage(`${base}/water_bg.png`);
+    let whaleImg: HTMLImageElement | null = getCachedImage(`${base}/${WHALE_META.file}`);
+    const jellyImgs: (HTMLImageElement | null)[] = JELLIES_META.map((j) => getCachedImage(`${base}/${j.file}`));
     let cancelled = false;
 
-    Promise.all([
-      loadImage(`${base}/water_bg.png`).then((img) => { if (!cancelled) waterBgImg = img; }),
-      loadImage(`${base}/${WHALE_META.file}`).then((img) => { if (!cancelled) whaleImg = img; }),
+    const ready = Promise.allSettled([
+      waterBgImg
+        ? Promise.resolve()
+        : loadCachedImage(`${base}/water_bg.png`).then((img) => {
+            if (!cancelled) waterBgImg = img;
+          }),
+      whaleImg
+        ? Promise.resolve()
+        : loadCachedImage(`${base}/${WHALE_META.file}`).then((img) => {
+            if (!cancelled) whaleImg = img;
+          }),
       ...JELLIES_META.map((j, idx) =>
-        loadImage(`${base}/${j.file}`).then((img) => { if (!cancelled) jellyImgs[idx] = img; }),
+        jellyImgs[idx]
+          ? Promise.resolve()
+          : loadCachedImage(`${base}/${j.file}`).then((img) => {
+              if (!cancelled) jellyImgs[idx] = img;
+            }),
       ),
-    ]).catch(() => {
-      // Fallback gradient still renders if images fail to load
-    });
+    ]);
 
     function drawPaintedBackdropWithWaveRipple(t: number) {
       if (!ctx) return;
@@ -200,20 +275,10 @@ export function UnderwaterWindow({
         const normY = y / waveZoneH;
         const envelope = Math.pow(1 - normY, 1.35);
         const dx =
-          (Math.sin(t * 1.05 + y * 0.14) * 2.1 + Math.sin(t * 0.62 - y * 0.07) * 1.2) *
+          (Math.sin(t * 1.05 + y * 0.14) * 3.0 + Math.sin(t * 0.72 - y * 0.07) * 1.8) *
           envelope *
           scaleFactor;
-        ctx.drawImage(
-          waterBgImg,
-          0,
-          y * srcScaleY,
-          srcW,
-          (stripH + 0.6) * srcScaleY,
-          dx,
-          y,
-          S,
-          stripH + 0.6,
-        );
+        ctx.drawImage(waterBgImg, 0, y * srcScaleY, srcW, (stripH + 0.6) * srcScaleY, dx, y, S, stripH + 0.6);
       }
     }
 
@@ -226,12 +291,12 @@ export function UnderwaterWindow({
       const rays = [
         { topX: S * 0.47, w: 38, slant: -28, phase: 0.0, alpha: 0.095 },
         { topX: S * 0.57, w: 54, slant: -14, phase: 1.8, alpha: 0.115 },
-        { topX: S * 0.66, w: 34, slant: 6,   phase: 3.4, alpha: 0.085 },
+        { topX: S * 0.66, w: 34, slant: 6, phase: 3.4, alpha: 0.085 },
         { topX: S * 0.39, w: 28, slant: -44, phase: 4.9, alpha: 0.065 },
       ];
       for (const ray of rays) {
-        const sway = Math.sin(t * 0.26 + ray.phase) * 11 * scaleFactor;
-        const pulse = 0.68 + 0.32 * Math.sin(t * 0.37 + ray.phase * 1.3);
+        const sway = Math.sin(t * 0.38 + ray.phase) * 17 * scaleFactor;
+        const pulse = 1.14 + 0.68 * Math.sin(t * 0.49 + ray.phase * 1.3);
         const xTop = ray.topX + sway;
         const xBot = xTop + ray.slant * scaleFactor + sway * 1.15;
         const g = ctx.createLinearGradient(xTop, 0, xBot, S * 0.84);
@@ -251,10 +316,10 @@ export function UnderwaterWindow({
       // Shimmering caustic light patches rippling under the surface waves
       for (let i = 0; i < 6; i++) {
         const cxC = S * (0.26 + i * 0.11) + Math.sin(t * 0.42 + i * 1.6) * 14 * scaleFactor;
-        const cyC = S * (0.10 + (i % 2) * 0.07) + Math.cos(t * 0.33 + i * 2.1) * 6 * scaleFactor;
+        const cyC = S * (0.1 + (i % 2) * 0.07) + Math.cos(t * 0.33 + i * 2.1) * 6 * scaleFactor;
         const rx = (22 + (i % 3) * 10) * scaleFactor;
         const ry = (5.5 + (i % 2) * 2.5) * scaleFactor;
-        const a = (0.09 + 0.04 * Math.sin(t * 0.85 + i * 2.0));
+        const a = 0.15 + 0.085 * Math.sin(t * 1.05 + i * 2.0);
         const g = ctx.createRadialGradient(cxC, cyC, 0.5, cxC, cyC, rx);
         g.addColorStop(0, `rgba(205, 244, 255, ${a.toFixed(3)})`);
         g.addColorStop(0.6, `rgba(90, 185, 218, ${(a * 0.4).toFixed(3)})`);
@@ -268,58 +333,62 @@ export function UnderwaterWindow({
       ctx.restore();
     }
 
+    // The turn happens outside the aperture. The return pass is farther away.
+    const skin = document.createElement('canvas');
+    const { w, h } = WHALE_META;
+    skin.width = w * 3;
+    skin.height = h * 3;
+    const paint = skin.getContext('2d');
+    paint?.scale(3, 3);
     function drawPaintedWhale(t: number) {
-      if (!ctx || !whaleImg) return;
-      // Gentle majestic swimming drift + multi-strip body/tail undulation
-      const dx = Math.sin(t * 0.14) * 14 * scaleFactor;
-      const dy = Math.sin(t * 0.23 + 0.8) * 3.8 * scaleFactor;
-      const x = WHALE_META.x * scaleFactor + dx;
-      const y = WHALE_META.y * scaleFactor + dy;
-      const w = WHALE_META.w * scaleFactor;
-      const h = WHALE_META.h * scaleFactor;
-
-      const slices = 22;
-      const sw = whaleImg.naturalWidth / slices;
-      const dw = w / slices;
+      if (!ctx || !paint || !whaleImg) return;
+      const phase = (t + 16) % 86;
+      const far = phase >= 48;
+      const u = far ? (phase - 48) / 38 : phase / 48;
+      const depth = Math.sin(u * Math.PI);
+      const size = far ? 0.56 + 0.12 * depth : 0.83 + 0.21 * depth;
+      const x = far ? -60 + 460 * u : 422 - 504 * u;
+      const y = (far ? 151 : 204) + Math.sin(u * Math.PI * 2 + 0.9) * 19 + Math.sin(t * 1.1) * 1.8;
+      const beat = t * 1.14;
+      paint.clearRect(0, 0, w, h);
+      paint.drawImage(whaleImg, 0, 0, w, h);
+      // Keep the moving surface reflection inside the painted silhouette.
+      paint.save();
+      paint.globalCompositeOperation = 'source-atop';
+      paint.scale(1, 0.36);
+      const glint = w * (0.36 + 0.32 * Math.sin(t * 0.52));
+      const sheen = paint.createRadialGradient(glint, 35, 0, glint, 35, 48);
+      sheen.addColorStop(0, 'rgba(117,220,246,.35)');
+      sheen.addColorStop(1, 'rgba(44,144,200,0)');
+      paint.fillStyle = sheen;
+      paint.fillRect(0, 0, w, 105);
+      paint.restore();
 
       ctx.save();
-      for (let i = 0; i < slices; i++) {
-        const p = i / (slices - 1); // 0 = snout (left), 1 = tail (right)
-        // Subtle flex increases smoothly from snout to tail
-        const flexY = Math.sin(t * 0.78 - p * 3.6) * (p * p * 3.4) * scaleFactor;
-        ctx.drawImage(
-          whaleImg,
-          i * sw,
-          0,
-          sw + 0.5,
-          whaleImg.naturalHeight,
-          x + i * dw,
-          y + flexY,
-          dw + 0.6,
-          h,
-        );
+      ctx.scale(scaleFactor, scaleFactor);
+      ctx.translate(x, y);
+      ctx.scale(far ? -size : size, size);
+      ctx.rotate(-0.068 * Math.cos(u * Math.PI * 2 + 0.9) + 0.025 * Math.sin(beat));
+      ctx.globalAlpha = far ? 0.56 : 0.93;
+      for (let i = 0; i < 76; i++) {
+        const p = i / 75;
+        const tail = Math.max(0, (p - 0.32) / 0.68);
+        const flex = Math.sin(beat - p * 4.2) * tail * tail * 10 + Math.sin(beat - p * 3) * p * 2;
+        ctx.drawImage(skin, i * 6, 0, 6.75, skin.height, i * 2 - w / 2, flex - h / 2, 2.25, h);
       }
-
-      // Soft dappled caustic sheen drifting along the whale's painted dorsal ridge
-      ctx.globalCompositeOperation = 'screen';
-      const sheenX = x + w * (0.28 + 0.28 * Math.sin(t * 0.34));
-      const sheenY = y + h * 0.24;
-      const g = ctx.createRadialGradient(sheenX, sheenY, 1, sheenX, sheenY, w * 0.24);
-      g.addColorStop(0, 'rgba(150, 228, 248, 0.12)');
-      g.addColorStop(1, 'rgba(42, 111, 143, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.ellipse(sheenX, sheenY, w * 0.24, h * 0.12, -0.05, 0, Math.PI * 2);
-      ctx.fill();
       ctx.restore();
     }
 
     function drawPaintedJellyfish(j: JellyConfig, img: HTMLImageElement, t: number) {
       if (!ctx) return;
-      const pulse = Math.sin(t * j.pulseSpeed + j.phase);
-      const bobY = Math.sin(t * j.driftSpeed + j.phase) * j.driftAmpY * scaleFactor - pulse * 1.4 * scaleFactor;
-      const driftX = Math.sin(t * (j.driftSpeed * 0.7) + j.phase * 1.3) * j.driftAmpX * scaleFactor;
-      const tilt = Math.sin(t * 0.28 + j.phase) * 0.055;
+      const cycle = t * j.pulseSpeed * 1.84 + j.phase;
+      // Fast contraction followed by a longer relaxation and a delayed upward kick.
+      const pulse = Math.pow(0.5 + 0.5 * Math.cos(cycle), 2);
+      const kick = Math.sin(cycle - 0.6);
+      const bobY = (Math.sin(t * j.driftSpeed + j.phase) * j.driftAmpY * 2.25 - kick * 2.8) * scaleFactor;
+      const driftX =
+        (Math.cos(t * j.driftSpeed * 0.61 + j.phase) * j.driftAmpX * 3.4 + kick * 1.8) * scaleFactor;
+      const tilt = Math.sin(t * 0.42 + j.phase) * 0.135;
 
       const cxJ = (j.x + j.w * 0.5) * scaleFactor + driftX;
       const cyJ = (j.y + j.h * 0.32) * scaleFactor + bobY;
@@ -327,8 +396,8 @@ export function UnderwaterWindow({
       const h = j.h * scaleFactor;
 
       // Subtle bell squash-and-stretch breathing
-      const sx = 1 + pulse * 0.045;
-      const sy = 1 - pulse * 0.04;
+      const sx = 1.055 - pulse * 0.17;
+      const sy = 0.97 + pulse * 0.107;
 
       ctx.save();
       ctx.translate(cxJ, cyJ);
@@ -337,39 +406,43 @@ export function UnderwaterWindow({
       // Soft breathing bioluminescent glow behind bell
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
-      const glowR = w * 0.58;
-      const ga = j.glowAlpha * (0.75 + 0.25 * pulse);
-      const halo = ctx.createRadialGradient(0, -h * 0.05, 1, 0, -h * 0.05, glowR);
+      const glowR = w * 0.8;
+      const ga = j.glowAlpha * (0.86 + 1.25 * pulse);
+      const halo = ctx.createRadialGradient(w * 0.16, -h * 0.09, 1, w * 0.16, -h * 0.09, glowR);
       halo.addColorStop(0, `rgba(170, 236, 255, ${ga.toFixed(3)})`);
       halo.addColorStop(1, 'rgba(42, 111, 143, 0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(0, -h * 0.05, glowR, 0, Math.PI * 2);
+      ctx.arc(w * 0.16, -h * 0.09, glowR, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
       // Multi-strip vertical draw: top 38% (bell) pulses cleanly, bottom 62% (tentacles) sways gracefully
-      const strips = 14;
+      const strips = 24;
       const shSrc = img.naturalHeight / strips;
       const dh = (h * sy) / strips;
-      const drawW = w * sx;
+
       const topY = -h * 0.32 * sy;
 
       for (let s = 0; s < strips; s++) {
         const p = s / (strips - 1);
         const tentacleMask = Math.max(0, (p - 0.34) / 0.66);
+        const drawW = w * (sx + (1 - sx) * tentacleMask);
         const swayX =
-          Math.sin(t * 1.45 + j.phase - p * 4.0) * (tentacleMask * tentacleMask * 3.4) * scaleFactor;
+          (Math.sin(cycle - p * 5.4) * 0.11 + Math.cos(t * 1.24 - p * 4) * 0.06) *
+          w *
+          tentacleMask *
+          tentacleMask;
         ctx.drawImage(
           img,
           0,
           s * shSrc,
           img.naturalWidth,
-          shSrc + 0.6,
+          shSrc * (1 + 0.28 / dh),
           -drawW * 0.5 + swayX,
           topY + s * dh,
           drawW,
-          dh + 0.5,
+          dh + 0.28,
         );
       }
 
@@ -383,9 +456,7 @@ export function UnderwaterWindow({
         const span = S + 110;
         const travel = (t * sc.speed) % span;
         const baseX =
-          sc.dir === 1
-            ? -55 + ((sc.startX + travel) % span)
-            : S + 55 - ((S - sc.startX + travel) % span);
+          sc.dir === 1 ? -55 + ((sc.startX + travel) % span) : S + 55 - ((S - sc.startX + travel) % span);
         for (const f of sc.fish) {
           const fx = baseX + f.ox;
           const fy = sc.baseY + f.oy + Math.sin(t * 1.3 + f.phase) * 1.8;
@@ -412,10 +483,10 @@ export function UnderwaterWindow({
       if (!ctx) return;
       ctx.save();
       for (const m of motes) {
-        const y = ((m.y + t * m.vy) % S + S) % S;
+        const y = (((m.y + t * m.vy) % S) + S) % S;
         const x =
-          ((m.x + t * m.vx + Math.sin(t * (m.isBubble ? 0.75 : 0.4) + m.phase) * (m.isBubble ? 3.2 : 5.0)) %
-            S +
+          (((m.x + t * m.vx + Math.sin(t * (m.isBubble ? 0.75 : 0.4) + m.phase) * (m.isBubble ? 3.2 : 5.0)) %
+            S) +
             S) %
           S;
         const edgeFade = Math.min(1, y / 26, (S - y) / 26);
@@ -451,20 +522,22 @@ export function UnderwaterWindow({
     }
 
     let rafId = 0;
-    const start = performance.now();
-
+    oceanStart ??= performance.now();
+    const start = oceanStart;
     if (reducedMotion) {
-      // Wait briefly for images then render static frame
-      const id = window.setTimeout(() => render(0), 120);
+      void ready.then(() => {
+        if (!cancelled) render(0);
+      });
       return () => {
         cancelled = true;
-        window.clearTimeout(id);
       };
     }
-
+    let last = -Infinity;
     const tick = (now: number) => {
-      const elapsedSec = ((now - start) / 1000) * speed;
-      render(elapsedSec);
+      if (!document.hidden && now - last >= 1000 / 40 - 1) {
+        last = now;
+        render(((now - start) * speed) / 1000);
+      }
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);

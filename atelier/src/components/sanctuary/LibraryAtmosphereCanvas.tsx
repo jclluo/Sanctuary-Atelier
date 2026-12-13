@@ -1,9 +1,11 @@
+import type { Light } from './LibraryLight';
 import { useEffect, useRef } from 'react';
 
 export interface LibraryAtmosphereCanvasProps {
   width?: number;
   height?: number;
   speed?: number;
+  light: Light;
 }
 
 interface DustMote {
@@ -38,6 +40,7 @@ export function LibraryAtmosphereCanvas({
   width = 1024,
   height = 572,
   speed = 1,
+  light,
 }: LibraryAtmosphereCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -47,7 +50,7 @@ export function LibraryAtmosphereCanvas({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const dpr = 2;
+    const dpr = Math.max(1.25, Math.min(2, (window.innerWidth / 1024) * window.devicePixelRatio));
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -58,12 +61,8 @@ export function LibraryAtmosphereCanvas({
     const motes: DustMote[] = Array.from({ length: 54 }, (_, i) => {
       const inBeam = i < 40;
       const u = Math.random();
-      const x = inBeam
-        ? 310 + u * 430 + (Math.random() - 0.5) * 90
-        : 120 + Math.random() * 820;
-      const y = inBeam
-        ? 380 - u * 230 + (Math.random() - 0.5) * 110
-        : 60 + Math.random() * 430;
+      const x = inBeam ? 310 + u * 430 + (Math.random() - 0.5) * 90 : 120 + Math.random() * 820;
+      const y = inBeam ? 380 - u * 230 + (Math.random() - 0.5) * 110 : 60 + Math.random() * 430;
       return {
         x,
         y,
@@ -93,7 +92,8 @@ export function LibraryAtmosphereCanvas({
     let last = performance.now();
 
     const frame = (now: number) => {
-      rafId = requestAnimationFrame(frame);
+      if (!reducedMotion || document.hidden) rafId = requestAnimationFrame(frame);
+      if (!reducedMotion && now - last < 24) return;
       if (document.hidden) {
         last = now;
         return;
@@ -104,28 +104,52 @@ export function LibraryAtmosphereCanvas({
 
       ctx.clearRect(0, 0, width, height);
 
-      // 1) Gentle breathing diagonal morning sunbeam shafts pouring through the open French arch
+      // Sun through the arches. Soft penumbrae sweep across the open book and floor.
+      const sun = 0.69 + 0.26 * Math.sin(simT * 0.45) + 0.12 * Math.cos(simT * 0.71);
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
-      const beamBreath = 0.82 + Math.sin(simT * 0.42) * 0.18;
-      const shafts = [
-        { x0: 575, y0: 110, x1: 360, y1: 425, w: 72, a: 0.075 },
-        { x0: 645, y0: 140, x1: 435, y1: 470, w: 94, a: 0.068 },
-        { x0: 760, y0: 95, x1: 590, y1: 435, w: 68, a: 0.055 },
-      ];
-      for (const s of shafts) {
-        const grd = ctx.createLinearGradient(s.x0, s.y0, s.x1, s.y1);
-        grd.addColorStop(0.0, `rgba(255, 242, 204, ${(s.a * beamBreath).toFixed(4)})`);
-        grd.addColorStop(0.55, `rgba(255, 232, 178, ${(s.a * 0.65 * beamBreath).toFixed(4)})`);
-        grd.addColorStop(1.0, 'rgba(255, 226, 162, 0)');
-        ctx.fillStyle = grd;
-        ctx.beginPath();
-        ctx.moveTo(s.x0 - s.w * 0.35, s.y0);
-        ctx.lineTo(s.x0 + s.w * 0.55, s.y0);
-        ctx.lineTo(s.x1 + s.w * 0.9, s.y1);
-        ctx.lineTo(s.x1 - s.w * 0.65, s.y1);
-        ctx.closePath();
-        ctx.fill();
+      function pool(x: number, y: number, w: number, h: number, angle: number, intensity: number) {
+        if (!ctx) return;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+        ctx.scale(w, h);
+        ctx.globalAlpha = Math.min(1, intensity);
+        const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+        glow.addColorStop(0, light === 'day' ? '#fff3cc' : '#ffb75a');
+        glow.addColorStop(0.45, 'rgba(255,220,154,.52)');
+        glow.addColorStop(1, 'rgba(255,209,135,0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(-1, -1, 2, 2);
+        ctx.restore();
+      }
+      if (light === 'night') {
+        const flicker = 0.94 + 0.04 * Math.sin(simT * 4.7) + 0.02 * Math.cos(simT * 9.4);
+        pool(451, 317, 95, 97, 0, 0.26 * flicker);
+        pool(451, 317, 23, 24, 0, 0.45 * flicker);
+        pool(408, 367, 121, 14, -0.04, 0.4 * flicker);
+      } else {
+        const shift = Math.sin(simT * 0.23) * 17;
+        pool(574, 159, 157, 145, 0, 0.24 * sun);
+        for (const [x, y, width, alpha] of [
+          [462, 249, 33, 0.21],
+          [507, 243, 12, 0.16],
+          [533, 251, 58, 0.19],
+          [663, 219, 48, 0.16],
+        ]) {
+          const phase = simT * 0.41 + x;
+          pool(
+            x + shift,
+            y,
+            285,
+            width,
+            (light === 'golden' ? -0.37 : -0.79) + 0.04 * Math.sin(phase),
+            alpha * (light === 'golden' ? 1.6 : 1) * sun * (1 + 0.41 * Math.sin(phase)),
+          );
+        }
+        pool(371 + shift, 354, 106, 16, -0.04, 0.34 * sun);
+        pool(594 + shift * 2, 433, 215, 40, -0.13, 0.27 * sun);
+        pool(454, 346, 6, 6, 0, 0.48 * Math.pow(sun, 4));
       }
       ctx.restore();
 
@@ -140,7 +164,7 @@ export function LibraryAtmosphereCanvas({
           if (m.y > 510) m.y = 65;
         }
         const tw = 0.45 + 0.55 * Math.sin(simT * m.twinkleFreq + m.phase);
-        const a = m.alpha * tw;
+        const a = Math.max(0, m.alpha * tw * (1 + 0.65 * sun));
         const grd = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, m.r * 2.8);
         grd.addColorStop(0, `rgba(255, 248, 220, ${a.toFixed(3)})`);
         grd.addColorStop(0.45, `rgba(255, 224, 152, ${(a * 0.55).toFixed(3)})`);
@@ -179,7 +203,7 @@ export function LibraryAtmosphereCanvas({
 
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
-  }, [width, height, speed]);
+  }, [width, height, speed, light]);
 
   return (
     <canvas

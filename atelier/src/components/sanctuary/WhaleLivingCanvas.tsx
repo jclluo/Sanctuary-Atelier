@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { Lang } from '@/types';
+import { getCachedImage, loadCachedImage } from '@/lib/sceneAssets';
 
 export type WhaleAnchorId = 'bed' | 'prone' | 'stand';
 
@@ -120,7 +121,7 @@ const RIGS: Record<WhaleAnchorId, AnchorRigSpec> = {
     shadows: [{ left: 254, top: 368, w: 162, h: 24, opacity: 0.62 }],
   },
   stand: {
-    left: 757,
+    left: 713,
     top: 196,
     w: 162,
     h: 290,
@@ -146,7 +147,7 @@ const RIGS: Record<WhaleAnchorId, AnchorRigSpec> = {
     hitHead: { x: 44, y: 4, w: 62, h: 54 },
     hitTail: { x: 112, y: 150, w: 50, h: 125 },
     hitBody: { x: 36, y: 60, w: 80, h: 175 },
-    shadows: [{ left: 788, top: 474, w: 94, h: 24, opacity: 0.65 }],
+    shadows: [{ left: 744, top: 474, w: 94, h: 24, opacity: 0.65 }],
   },
 };
 
@@ -189,15 +190,6 @@ const LINES = {
 
 function pick(list: string[]) {
   return list[Math.floor(Math.random() * list.length)] ?? '';
-}
-
-function loadImg(src: string): Promise<HTMLImageElement | null> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
-    img.src = src;
-  });
 }
 
 type Spring = { x: number; v: number; t: number; k: number };
@@ -248,21 +240,21 @@ export function WhaleLivingCanvas({
 
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-    let bodyImg: HTMLImageElement | null = null;
-    let tailImg: HTMLImageElement | null = null;
-    let blinkSkinImg: HTMLImageElement | null = null;
-    let bangsImg: HTMLImageElement | null = null;
-    let legLImg: HTMLImageElement | null = null;
-    let legRImg: HTMLImageElement | null = null;
+    let bodyImg: HTMLImageElement | null = getCachedImage(spec.bodySrc);
+    let tailImg: HTMLImageElement | null = getCachedImage(spec.tailSrc);
+    let blinkSkinImg: HTMLImageElement | null = getCachedImage(spec.blinkSkinSrc);
+    let bangsImg: HTMLImageElement | null = getCachedImage(spec.bangsSrc);
+    let legLImg: HTMLImageElement | null = spec.legLSrc ? getCachedImage(spec.legLSrc) : null;
+    let legRImg: HTMLImageElement | null = spec.legRSrc ? getCachedImage(spec.legRSrc) : null;
     let cancelled = false;
 
-    Promise.all([
-      loadImg(spec.bodySrc).then((im) => { if (!cancelled) bodyImg = im; }),
-      loadImg(spec.tailSrc).then((im) => { if (!cancelled) tailImg = im; }),
-      loadImg(spec.blinkSkinSrc).then((im) => { if (!cancelled) blinkSkinImg = im; }),
-      loadImg(spec.bangsSrc).then((im) => { if (!cancelled) bangsImg = im; }),
-      spec.legLSrc ? loadImg(spec.legLSrc).then((im) => { if (!cancelled) legLImg = im; }) : Promise.resolve(),
-      spec.legRSrc ? loadImg(spec.legRSrc).then((im) => { if (!cancelled) legRImg = im; }) : Promise.resolve(),
+    void Promise.all([
+      bodyImg ? Promise.resolve() : loadCachedImage(spec.bodySrc).then((im) => { if (!cancelled) bodyImg = im; }),
+      tailImg ? Promise.resolve() : loadCachedImage(spec.tailSrc).then((im) => { if (!cancelled) tailImg = im; }),
+      blinkSkinImg ? Promise.resolve() : loadCachedImage(spec.blinkSkinSrc).then((im) => { if (!cancelled) blinkSkinImg = im; }),
+      bangsImg ? Promise.resolve() : loadCachedImage(spec.bangsSrc).then((im) => { if (!cancelled) bangsImg = im; }),
+      spec.legLSrc && !legLImg ? loadCachedImage(spec.legLSrc).then((im) => { if (!cancelled) legLImg = im; }) : Promise.resolve(),
+      spec.legRSrc && !legRImg ? loadCachedImage(spec.legRSrc).then((im) => { if (!cancelled) legRImg = im; }) : Promise.resolve(),
     ]);
 
     // Springs for fluid, lively physical motion

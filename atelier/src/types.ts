@@ -4,6 +4,7 @@ export type Palette = 'claude' | 'whale';
 export type AppMode = 'atelier' | 'sanctuary';
 export type Surface = 'overview' | 'tasks' | 'calendar' | 'pomodoro' | 'memo';
 export type CompanionId = 'claude' | 'deepseek';
+export type AIProvider = 'ollama' | 'openai' | 'anthropic' | 'gemini';
 export type Expression = 'normal' | 'smiling' | 'blushing' | 'pouting';
 export type SanctuaryScene = 'claude-desk' | 'claude-reading' | 'whale-bedroom';
 
@@ -105,6 +106,7 @@ export interface AIMessage {
 }
 
 export interface MusicTrack {
+  slot: number;
   id: string;
   title: string;
   zh: string;
@@ -114,11 +116,16 @@ export interface MusicTrack {
   lead: string;
 }
 
+export type AmbientSoundId = 'rain' | 'thunder' | 'forest' | 'waves' | 'hearth' | 'night';
+
+export type AmbientLevels = Record<AmbientSoundId, number>;
+
 export interface MusicSettings {
-  trackIndex: number;
+  trackIndex: number; // Persistent MusicTrack.slot, independent of playlist order.
   volume: number; // 0-100
   syncWithFocus: boolean;
   shuffle: boolean;
+  ambient: AmbientLevels;
 }
 
 export interface WorkbenchSettings {
@@ -127,8 +134,12 @@ export interface WorkbenchSettings {
   palette: Palette;
   companion: CompanionId;
   sanctuaryScene: SanctuaryScene;
+  aiProvider: AIProvider;
   ollamaUrl: string;
   aiModel: string;
+  aiApiBaseUrl: string;
+  aiApiKey: string;
+  aiApiModel: string;
   aiAutoApply: boolean;
   preset: '25' | '50' | '15' | '90' | 'custom';
   focusSec: number;

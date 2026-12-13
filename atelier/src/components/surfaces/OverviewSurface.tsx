@@ -1,582 +1,549 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import {
-  ArrowRight,
-  Calendar as CalendarIcon,
+  ArrowUpRight,
+  CalendarDays,
   Check,
-  Clock,
-  Flame,
+  ChevronLeft,
+  ChevronRight,
+  CircleCheck,
+  Flag,
   Maximize2,
   Pause,
   Play,
   Plus,
-  Sparkles,
-  Target,
-  Waves,
+  RotateCcw,
+  SkipForward,
+  Timer,
 } from 'lucide-react';
+import { addDays, parseISO, startOfWeek } from 'date-fns';
+import { DeskTimer } from '../DeskTimer';
+import { NextEvent } from '../NextEvent';
+import { TimeField, DateField, PriorityField, TaskPicker, priorityLabel } from '../DeskFields';
+import { clock24, displayDate, weekOptions, eventColors, nextAppointment } from '@/lib/calendar';
 import { useWorkbench } from '@/context/WorkbenchContext';
-import { dayKey, formatMMSS } from '@/lib/pomodoro';
-import { t } from '@/lib/i18n';
+import { dayKey } from '@/lib/pomodoro';
+import { RoomBanner, Sheet } from '../RoomBanner';
+import type { CalEvent, Priority, Task } from '@/types';
 
-export function OverviewSurface() {
-  const {
-    data,
-    remainingMs,
-    focusStats,
-    setSurface,
-    setMode,
-    setZenOpen,
-    startOrResumePomo,
-    pausePomo,
-    addTask,
-    toggleTaskDone,
-    focusTaskNow,
-  } = useWorkbench();
+type CalendarLink = { openCalendar: (date: string) => void };
 
-  const [quickTitle, setQuickTitle] = useState('');
-  const lang = data.settings.lang;
-  const isWhale = data.settings.sanctuaryScene === 'whale-bedroom';
-  const tk = dayKey();
+export function OverviewSurface(props: CalendarLink) {
+  return (
+    <>
+      <RoomBanner />
+      <NextEvent open={props.openCalendar} />
+      <div className="frame panels">
+        <FocusCard />
+        <TaskCard />
+        <Schedule {...props} />
+      </div>
+    </>
+  );
+}
 
-  const hour = new Date().getHours();
-  const greeting =
-    hour < 12 ? t(lang, 'goodMorning') : hour < 18 ? t(lang, 'goodAfternoon') : t(lang, 'goodEvening');
+function FocusCard() {
+  const w = useWorkbench();
+  const { pomo: p, settings } = w.data;
+  const zh = settings.lang === 'zh';
+  const running = p.status === 'running';
+  const focus = p.phase === 'focus';
+  const title = zh ? '专注计时' : 'Focus timer';
 
-  const dateLabel = new Intl.DateTimeFormat(lang === 'zh' ? 'zh-CN' : 'en-US', {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-  }).format(new Date());
-
-  const openTasks = data.tasks.filter((item) => item.status !== 'done' && item.status !== 'archived');
-  const priorityQueue = openTasks
-    .filter((item) => item.parentId === null)
-    .slice()
-    .sort((a, b) => {
-      const aOver = a.due && a.due < tk ? 1 : 0;
-      const bOver = b.due && b.due < tk ? 1 : 0;
-      if (aOver !== bOver) return bOver - aOver;
-      if (a.priority !== b.priority) return b.priority - a.priority;
-      return a.sortOrder - b.sortOrder;
-    })
-    .slice(0, 5);
-
-  const todayEvents = data.events
-    .filter((e) => e.date === tk)
-    .slice()
-    .sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
-
-  const todayDeadlines = openTasks.filter((item) => item.due === tk);
-
-  const pomoFrac = Math.max(0, Math.min(1, remainingMs / (data.pomo.plannedSec * 1000 || 1)));
-  const boundTask = data.tasks.find((item) => item.id === data.pomo.taskId);
-  const maxWeekMin = Math.max(25, ...focusStats.last7Days.map((d) => d.minutes));
-
-  const submitQuick = () => {
-    if (!quickTitle.trim()) return;
-    addTask({ title: quickTitle.trim(), due: tk, priority: 2 });
-    setQuickTitle('');
-  };
+  const PlayIcon = running ? Pause : Play;
+  const [picker, setPicker] = useState(false);
+  const [confirm, setConfirm] = useState(false);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 pb-8 animate-fade-up">
-      {/* Editorial Hero Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b pb-5" style={{ borderColor: 'var(--border-subtle)' }}>
-        <div>
-          <div className="flex items-center gap-2.5">
-            <span className="atelier-eyebrow" style={{ color: 'var(--accent-brass)' }}>
-              {dateLabel}
-            </span>
-            <span className="h-px w-8" style={{ background: 'var(--border-default)' }} />
-          </div>
-          <h1
-            className="font-display mt-1.5 text-3xl tracking-tight sm:text-[40px] sm:leading-[1.08]"
-            style={{ color: 'var(--ink-primary)' }}
-          >
-            {greeting}.
-          </h1>
-          <p className="mt-1.5 text-sm" style={{ color: 'var(--ink-secondary)' }}>
-            {t(lang, 'studioTagline')}
-          </p>
-        </div>
-
+    <section className="panel timer-panel">
+      <header>
+        <Timer />
+        <h2>
+          <button onClick={() => w.setSurface('pomodoro')}>{title}</button>
+        </h2>
+        <button className="ico" title={zh ? '全屏专注' : 'Zen focus'} onClick={() => w.setZenOpen(true)}>
+          <Maximize2 />
+        </button>
+      </header>
+      <DeskTimer adjust={() => setPicker(true)} />
+      <div className="bind">
+        <TaskPicker />
+      </div>
+      <div className="timer-actions">
         <button
-          onClick={() => setMode('sanctuary')}
-          className="atelier-card-interactive group flex items-center gap-2.5 rounded-xl px-4 py-2.5 text-xs font-semibold cursor-pointer"
-          style={{
-            background: 'var(--accent-brass-soft)',
-            borderColor: 'var(--border-strong)',
-            color: 'var(--accent-brass-bright)',
-          }}
+          className="ico"
+          title={zh ? '重置' : 'Reset timer'}
+          onClick={() => (p.status === 'idle' ? w.resetPomo() : setConfirm(true))}
         >
-          {isWhale ? (
-            <Waves className="h-4 w-4 transition-transform group-hover:scale-110" style={{ color: 'var(--accent-brass)' }} />
-          ) : (
-            <Sparkles className="h-4 w-4 transition-transform group-hover:rotate-12" style={{ color: 'var(--accent-brass)' }} />
-          )}
-          <span>{t(lang, 'enterSanctuary')}</span>
-          <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+          <RotateCcw />
+        </button>
+        <button className="primary" onClick={running ? w.pausePomo : w.startOrResumePomo}>
+          <PlayIcon size={15} fill="currentColor" />
+          {running
+            ? zh
+              ? '暂停'
+              : 'Pause'
+            : p.status === 'paused'
+              ? zh
+                ? '继续'
+                : 'Resume'
+              : focus
+                ? zh
+                  ? '开始专注'
+                  : 'Start focus'
+                : zh
+                  ? '休息'
+                  : 'Start break'}
+        </button>
+        <button className="ico" title={zh ? '下一阶段' : 'Skip phase'} onClick={w.skipPomoPhase}>
+          <SkipForward />
         </button>
       </div>
-
-      {/* 4 Tactile Metric Plinths */}
-      <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
-        {[
-          {
-            label: t(lang, 'openTasks'),
-            value: String(openTasks.length),
-            unit: '',
-            icon: <Target className="h-4 w-4" />,
-            accent: 'var(--accent-brass)',
-            soft: 'var(--accent-brass-soft)',
-            onClick: () => setSurface('tasks'),
-          },
-          {
-            label: t(lang, 'focusToday'),
-            value: String(focusStats.todayMinutes),
-            unit: t(lang, 'minsUnit'),
-            icon: <Clock className="h-4 w-4" />,
-            accent: 'var(--accent-vermilion)',
-            soft: 'var(--accent-vermilion-soft)',
-            onClick: () => setSurface('pomodoro'),
-          },
-          {
-            label: t(lang, 'sessionsDone'),
-            value: String(focusStats.todaySessions),
-            unit: '',
-            icon: <Check className="h-4 w-4" />,
-            accent: 'var(--accent-sage)',
-            soft: 'var(--accent-sage-soft)',
-            onClick: () => setSurface('pomodoro'),
-          },
-          {
-            label: t(lang, 'currentStreak'),
-            value: String(focusStats.streakDays),
-            unit: t(lang, 'daysUnit'),
-            icon: <Flame className="h-4 w-4" />,
-            accent: 'var(--accent-abyss)',
-            soft: 'var(--accent-abyss-soft)',
-            onClick: () => setSurface('pomodoro'),
-          },
-        ].map((card) => (
-          <button
-            key={card.label}
-            onClick={card.onClick}
-            className="atelier-card-interactive group relative overflow-hidden rounded-2xl p-4 text-left cursor-pointer"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="atelier-eyebrow" style={{ color: 'var(--ink-muted)' }}>
-                {card.label}
-              </span>
-              <span
-                className="flex h-7 w-7 items-center justify-center rounded-lg border transition-transform duration-200 group-hover:scale-105"
-                style={{
-                  background: card.soft,
-                  borderColor: 'var(--border-subtle)',
-                  color: card.accent,
-                }}
-              >
-                {card.icon}
-              </span>
+      {picker && (
+        <Sheet title={title} close={() => setPicker(false)}>
+          {p.status === 'idle' ? (
+            <div className="presets">
+              {(['15', '25', '50', '90'] as const).map((n) => (
+                <button
+                  key={n}
+                  aria-pressed={settings.preset === n}
+                  onClick={() => {
+                    w.applyPomoPreset(n);
+                    setPicker(false);
+                  }}
+                >
+                  {n} {zh ? '分钟' : 'min'}
+                </button>
+              ))}
             </div>
-            <div className="mt-3 flex items-baseline gap-1.5">
-              <span
-                className="font-mono-num text-[28px] font-semibold leading-none tracking-tight"
-                style={{ color: 'var(--ink-primary)' }}
-              >
-                {card.value}
-              </span>
-              {card.unit && (
-                <span className="text-xs font-medium" style={{ color: 'var(--ink-muted)' }}>
-                  {card.unit}
-                </span>
-              )}
-            </div>
+          ) : (
+            <p>{zh ? '重置后可更改计时长度。' : 'Reset this session to change its length.'}</p>
+          )}
+          <button className="primary" onClick={() => w.setSurface('pomodoro')}>
+            {zh ? '计时器设置' : 'Timer settings'}
+            <ArrowUpRight size={16} />
           </button>
-        ))}
-      </div>
-
-      {/* Main Bento Grid */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Priority Queue (7 cols) */}
-        <section className="atelier-card flex flex-col rounded-2xl p-5 lg:col-span-7">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-xl" style={{ color: 'var(--ink-primary)' }}>
-              {t(lang, 'priorityQueue')}
-            </h2>
-            <button
-              onClick={() => setSurface('tasks')}
-              className="group flex items-center gap-1 text-xs font-medium transition-colors hover:underline cursor-pointer"
-              style={{ color: 'var(--accent-brass)' }}
-            >
-              {t(lang, 'viewAll')}
-              <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
-            </button>
-          </div>
-
-          <div
-            className="mt-3.5 flex items-center gap-2.5 rounded-xl border px-3 py-2 transition-colors focus-within:border-[var(--border-strong)]"
-            style={{
-              background: 'var(--bg-surface)',
-              borderColor: 'var(--border-default)',
-              boxShadow: 'inset 0 1px 0 var(--surface-highlight)',
+        </Sheet>
+      )}
+      {confirm && (
+        <Sheet title={zh ? '放弃当前进度？' : 'Discard this session?'} close={() => setConfirm(false)}>
+          <button
+            className="primary"
+            onClick={() => {
+              w.resetPomo();
+              setConfirm(false);
             }}
           >
-            <Plus className="h-4 w-4 shrink-0" style={{ color: 'var(--accent-brass)' }} />
-            <input
-              value={quickTitle}
-              onChange={(e) => setQuickTitle(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && submitQuick()}
-              placeholder={t(lang, 'quickCapture')}
-              className="w-full bg-transparent text-sm outline-none placeholder:text-[var(--ink-muted)]"
-              style={{ color: 'var(--ink-primary)' }}
-            />
-          </div>
+            {zh ? '重置' : 'Reset timer'}
+          </button>
+        </Sheet>
+      )}
+    </section>
+  );
+}
 
-          <div className="mt-3 flex-1 divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
-            {priorityQueue.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-                <span className="text-lg opacity-45" style={{ color: 'var(--accent-brass)' }}>
-                  ✦
-                </span>
-                <p className="font-display text-sm italic" style={{ color: 'var(--ink-muted)' }}>
-                  {t(lang, 'noTasksQueue')}
-                </p>
-              </div>
-            ) : (
-              priorityQueue.map((task) => {
-                const overdue = Boolean(task.due && task.due < tk);
-                const isToday = task.due === tk;
-                return (
-                  <div
-                    key={task.id}
-                    className="group flex items-center gap-3 py-2.5 transition-colors"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    <button
-                      onClick={() => toggleTaskDone(task.id)}
-                      className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-md border transition-all hover:scale-105 hover:border-[var(--accent-brass)] cursor-pointer"
-                      style={{ borderColor: 'var(--border-default)', background: 'var(--bg-surface)' }}
-                      aria-label="Complete task"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium" style={{ color: 'var(--ink-primary)' }}>
-                        {task.title}
-                      </div>
-                      <div className="mt-0.5 flex items-center gap-2 text-[11px]">
-                        {task.priority > 0 && (
-                          <span
-                            className="font-mono-num rounded px-1.5 py-0.5 text-[10px] font-semibold"
-                            style={{
-                              background:
-                                task.priority === 3
-                                  ? 'var(--accent-vermilion-soft)'
-                                  : task.priority === 2
-                                    ? 'var(--accent-brass-soft)'
-                                    : 'var(--bg-subtle)',
-                              color:
-                                task.priority === 3
-                                  ? 'var(--accent-vermilion)'
-                                  : task.priority === 2
-                                    ? 'var(--accent-brass)'
-                                    : 'var(--ink-muted)',
-                            }}
-                          >
-                            P{task.priority}
-                          </span>
-                        )}
-                        {task.due && (
-                          <span
-                            className="font-mono-num text-[11px]"
-                            style={{
-                              color: overdue
-                                ? 'var(--accent-vermilion)'
-                                : isToday
-                                  ? 'var(--accent-brass)'
-                                  : 'var(--ink-muted)',
-                            }}
-                          >
-                            {overdue ? t(lang, 'dueOverdue') : isToday ? t(lang, 'dueToday') : task.due}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => {
-                        focusTaskNow(task.id);
-                        setSurface('pomodoro');
-                      }}
-                      className="atelier-hover-reveal rounded-lg border px-2.5 py-1 text-[11px] font-medium hover:border-[var(--border-strong)] cursor-pointer"
-                      style={{
-                        background: 'var(--accent-brass-soft)',
-                        borderColor: 'var(--border-default)',
-                        color: 'var(--accent-brass-bright)',
-                      }}
-                    >
-                      <Play className="mr-1 inline h-3 w-3" />
-                      {lang === 'zh' ? '专注' : 'Focus'}
-                    </button>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </section>
+function clockValue(time: string) {
+  const [h, m] = time.split(':').map(Number);
+  return h * 60 + m;
+}
+function clockText(minutes: number) {
+  return String(Math.floor(minutes / 60)).padStart(2, '0') + ':' + String(minutes % 60).padStart(2, '0');
+}
 
-        {/* Active Chronograph Card (5 cols) */}
-        <section
-          className="atelier-card flex flex-col items-center justify-between rounded-2xl p-5 lg:col-span-5"
-          style={{
-            borderColor: data.pomo.status === 'running' ? 'var(--border-strong)' : 'var(--border-subtle)',
-          }}
-        >
-          <div className="flex w-full items-center justify-between">
-            <span className="font-display text-xl" style={{ color: 'var(--ink-primary)' }}>
-              {t(lang, 'pomoHeading')}
-            </span>
-            <button
-              onClick={() => setZenOpen(true)}
-              className="rounded-lg p-1.5 transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] cursor-pointer"
-              style={{ color: 'var(--ink-muted)' }}
-              title={t(lang, 'btnZen')}
-            >
-              <Maximize2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
+// Only appointments with a time block the calendar. Treat a missing end as 30 minutes.
+function available(events: CalEvent[], date: string, start: number, length: number) {
+  return (
+    start + length < 1440 &&
+    !events.some(
+      (e) =>
+        e.date === date &&
+        !e.allDay &&
+        e.time &&
+        clockValue(e.time) < start + length &&
+        (e.endTime ? clockValue(e.endTime) : clockValue(e.time) + 30) > start,
+    )
+  );
+}
 
-          <div className="relative my-3 flex h-44 w-44 items-center justify-center">
-            <svg viewBox="0 0 180 180" className="h-full w-full -rotate-90">
-              <circle
-                cx="90"
-                cy="90"
-                r="62"
-                fill="none"
-                stroke="var(--border-subtle)"
-                strokeWidth="1"
-                strokeDasharray="2 4"
-              />
-              {Array.from({ length: 36 }).map((_, i) => {
-                const activeCount = Math.round(pomoFrac * 36);
-                const lit = i < activeCount;
-                const major = i % 3 === 0;
-                const angle = (i / 36) * Math.PI * 2;
-                const x1 = 90 + Math.cos(angle) * (major ? 68 : 70);
-                const y1 = 90 + Math.sin(angle) * (major ? 68 : 70);
-                const x2 = 90 + Math.cos(angle) * 80;
-                const y2 = 90 + Math.sin(angle) * 80;
-                const isBreak = data.pomo.phase !== 'focus';
-                return (
-                  <line
-                    key={i}
-                    x1={x1}
-                    y1={y1}
-                    x2={x2}
-                    y2={y2}
-                    stroke={
-                      lit
-                        ? isBreak
-                          ? 'var(--accent-sage)'
-                          : 'var(--accent-brass)'
-                        : 'var(--border-subtle)'
-                    }
-                    strokeWidth={lit ? (major ? 4 : 3.2) : 2.5}
-                    strokeLinecap="round"
-                    style={
-                      lit
-                        ? {
-                            filter: `drop-shadow(0 0 4px ${isBreak ? 'var(--sage-glow)' : 'var(--accent-glow)'})`,
-                          }
-                        : undefined
-                    }
-                  />
-                );
-              })}
-            </svg>
-            <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className="font-mono-num text-3xl font-semibold tracking-tight" style={{ color: 'var(--ink-primary)' }}>
-                {formatMMSS(remainingMs)}
-              </span>
-              <span className="mt-1 text-[10px] font-semibold uppercase tracking-[0.18em]" style={{ color: 'var(--accent-brass)' }}>
-                {data.pomo.phase === 'focus'
-                  ? t(lang, 'phaseFocus')
-                  : data.pomo.phase === 'short_break'
-                    ? t(lang, 'phaseShort')
-                    : t(lang, 'phaseLong')}
-              </span>
-            </div>
+function BlockTime() {
+  const { data } = useWorkbench();
+  const zh = data.settings.lang === 'zh';
+  const minutes = Math.round(data.settings.focusSec / 60);
+  const [suggestion] = useState(() => {
+    const now = new Date();
+    let slot = Math.max(540, 15 * Math.ceil((1 + now.getHours() * 60 + now.getMinutes()) / 15));
+    while (slot < 1440 && !available(data.events, dayKey(now), slot, minutes)) slot += 15;
+    if (slot >= 1440) {
+      now.setDate(now.getDate() + 1);
+      slot = 540;
+      while (slot < 1440 && !available(data.events, dayKey(now), slot, minutes)) slot += 15;
+    }
+    return { date: dayKey(now), time: slot >= 1440 ? '' : clockText(slot) };
+  });
+  const [enabled, toggle] = useState(false);
+  const [date, setDate] = useState(suggestion.date);
+  const [time, setTime] = useState(suggestion.time);
+  const conflict = !time || !available(data.events, date, clockValue(time), minutes);
+  return (
+    <section className="block-time">
+      <label>
+        <input type="checkbox" checked={enabled} onChange={(e) => toggle(e.target.checked)} />
+        {zh ? '预留专注时间 · ' + minutes + ' 分钟' : 'Reserve a ' + minutes + ' min focus block'}
+      </label>
+      {enabled && (
+        <>
+          <div className="form-field">
+            {zh ? '日期' : 'Date'}
+            <DateField name="blockDay" value={date} onChange={setDate} required />
           </div>
+          <div className="form-field">
+            {zh ? '开始' : 'Start'}
+            <TimeField name="blockTime" value={time} onChange={setTime} required />
+          </div>
+          <small className="col-span-full text-xs text-[var(--ink-secondary)]">
+            {zh ? '将在日历中单独创建一条日程。' : 'Creates a separate calendar event.'}
+          </small>
+          {conflict && (
+            <small role="alert">
+              {zh
+                ? '时间冲突或跨越午夜，请换个时间。'
+                : 'This overlaps an event or crosses midnight. Pick another time.'}
+            </small>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
 
-          <div className="w-full text-center">
-            <div className="truncate text-xs" style={{ color: 'var(--ink-muted)' }}>
-              {boundTask ? boundTask.title : t(lang, 'noBoundTask')}
-            </div>
-            <div className="mt-3.5 flex items-center justify-center gap-2">
+function TaskCard() {
+  const w = useWorkbench();
+  const zh = w.data.settings.lang === 'zh';
+  const [edit, setEdit] = useState<Task | 'new' | null>(null);
+  const tk = dayKey();
+  const tasks = w.data.tasks
+    .filter(
+      (t) =>
+        !t.parentId &&
+        t.status !== 'archived' &&
+        (t.status === 'done'
+          ? t.completedAt && dayKey(new Date(t.completedAt)) === tk
+          : !t.due || t.due <= tk || t.status === 'doing'),
+    )
+    .sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || a.sortOrder - b.sortOrder);
+  const completed = tasks.filter((t) => t.status === 'done').length;
+  const current = edit === 'new' ? null : edit;
+  const add = zh ? '添加任务' : 'Add task';
+
+  function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const block = f.get('blockTime');
+    if (block === '') return;
+    if (
+      typeof block === 'string' &&
+      block &&
+      !available(
+        w.data.events,
+        String(f.get('blockDay')),
+        clockValue(block),
+        Math.round(w.data.settings.focusSec / 60),
+      )
+    )
+      return;
+    const values = {
+      title: String(f.get('title')).trim(),
+      due: String(f.get('due')),
+      priority: Number(f.get('priority')) as Priority,
+    };
+    if (!values.title) return;
+    if (current) w.updateTask(current.id, values);
+    else w.addTask(values);
+    setEdit(null);
+    const start = f.get('blockTime');
+    if (typeof start === 'string' && start) {
+      const date = String(f.get('blockDay'));
+      w.addEvent({
+        title: values.title,
+        date,
+        time: start,
+        endTime: clockText(clockValue(start) + Math.round(w.data.settings.focusSec / 60)),
+        color: 'sage',
+      });
+      w.pushToast(
+        (zh ? '已预留专注时间 · ' : 'Focus reserved · ') +
+          displayDate(date, w.data.settings.lang) +
+          ' ' +
+          start,
+        'ok',
+      );
+    } else if (values.due > tk)
+      w.pushToast(
+        zh ? '已安排在 ' + displayDate(values.due, 'zh') : 'Scheduled for ' + displayDate(values.due, 'en'),
+        'ok',
+      );
+  }
+  return (
+    <section className="panel tasks-panel">
+      <header>
+        <CircleCheck />
+        <h2>
+          <button onClick={() => w.setSurface('tasks')}>{zh ? '今日任务' : 'Today’s tasks'}</button>
+        </h2>
+        <small>
+          {completed}/{tasks.length}
+        </small>
+        <button className="ico" title={zh ? '所有任务' : 'All tasks'} onClick={() => w.setSurface('tasks')}>
+          <ArrowUpRight />
+        </button>
+      </header>
+      <div className="tasklist">
+        {tasks.map((t) => {
+          const done = t.status === 'done';
+          const due = t.due && t.due < tk && !done;
+          const bound = w.data.pomo.taskId === t.id;
+          return (
+            <div className={'taskline' + (done ? ' checked' : '') + (bound ? ' bound' : '')} key={t.id}>
               <button
-                onClick={data.pomo.status === 'running' ? pausePomo : startOrResumePomo}
-                className="atelier-btn-primary flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer"
-              >
-                {data.pomo.status === 'running' ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                <span>
-                  {data.pomo.status === 'running'
-                    ? t(lang, 'btnPause')
-                    : data.pomo.status === 'paused'
-                      ? t(lang, 'btnResume')
-                      : t(lang, 'btnStart')}
-                </span>
-              </button>
-              <button
-                onClick={() => setSurface('pomodoro')}
-                className="rounded-xl border px-3 py-2 text-xs font-medium transition-colors hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] cursor-pointer"
-                style={{
-                  background: 'var(--bg-surface)',
-                  borderColor: 'var(--border-default)',
-                  color: 'var(--ink-secondary)',
+                className="check-task"
+                role="checkbox"
+                aria-checked={done}
+                aria-label={t.title}
+                onClick={() => {
+                  w.toggleTaskDone(t.id);
+                  if (!done && w.data.pomo.taskId === t.id && w.data.pomo.status === 'idle') {
+                    w.bindPomoTask(
+                      tasks.find((other) => other.id !== t.id && other.status !== 'done')?.id ?? '',
+                    );
+                  }
                 }}
               >
-                {lang === 'zh' ? '详情' : 'Details'}
+                {done && <Check size={13} strokeWidth={3} />}
+              </button>
+              <button className="taskname" title={t.title} onClick={() => setEdit(t)}>
+                {t.title}
+              </button>
+              {due && <small>{zh ? '逾期' : 'Overdue'}</small>}
+              {!done && (
+                <>
+                  <button
+                    type="button"
+                    className="bind-action"
+                    aria-pressed={bound}
+                    onClick={() => w.bindPomoTask(bound ? '' : t.id)}
+                  >
+                    <Timer size={14} />
+                    {bound ? (zh ? '已绑定' : 'In focus') : zh ? '设为专注' : 'Use for focus'}
+                  </button>
+                  <span
+                    className={'priority-flag p' + t.priority}
+                    title={priorityLabel(w.data.settings.lang, t.priority)}
+                  >
+                    <Flag
+                      aria-label={priorityLabel(w.data.settings.lang, t.priority)}
+                      size={14}
+                      fill={t.priority ? 'currentColor' : 'none'}
+                    />
+                  </span>
+                </>
+              )}
+            </div>
+          );
+        })}
+        {!tasks.length && (
+          <p className="empty">{zh ? '今天还没有任务。' : 'Your list is clear for today.'}</p>
+        )}
+      </div>
+      <button className="quick" onClick={() => setEdit('new')}>
+        <Plus size={17} />
+        {add}
+      </button>
+      {edit && (
+        <Sheet title={current ? (zh ? '编辑任务' : 'Edit task') : add} close={() => setEdit(null)}>
+          <form onSubmit={save}>
+            <label>
+              {zh ? '任务' : 'Task'}
+              <input
+                autoFocus
+                name="title"
+                required
+                pattern=".*\S.*"
+                defaultValue={current?.title}
+                placeholder={zh ? '接下来做什么？' : 'What’s next?'}
+              />
+            </label>
+            <div className="task-details">
+              <div className="form-field">
+                {zh ? '截止日期' : 'Due by'}
+                <DateField name="due" defaultValue={current?.due ?? tk} />
+              </div>
+              <div className="form-field">
+                {zh ? '优先级' : 'Priority'}
+                <PriorityField name="priority" defaultValue={current?.priority ?? 2} />
+              </div>
+            </div>
+            <BlockTime />
+            <button className="primary">{current ? (zh ? '保存' : 'Save changes') : add}</button>
+          </form>
+        </Sheet>
+      )}
+    </section>
+  );
+}
+
+function Schedule({ openCalendar }: CalendarLink) {
+  const w = useWorkbench();
+  const zh = w.data.settings.lang === 'zh';
+  const [choice, setChoice] = useState('');
+  const date = choice || dayKey();
+  const selected = parseISO(date);
+  const [edit, setEdit] = useState<CalEvent | 'new' | null>(null);
+  const current = edit === 'new' ? null : edit;
+  const events = w.data.events.filter((e) => e.date === date).sort((a, b) => a.time.localeCompare(b.time));
+  const start = startOfWeek(selected, weekOptions);
+  const now = clock24(new Date());
+  const today = date === dayKey();
+  const upcoming = today ? nextAppointment(events, date, now) : undefined;
+  const line = events.findIndex((e) => !!e.time && e.time >= now);
+  const [timeError, setTimeError] = useState(false);
+  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  const shift = (n: number) => setChoice(dayKey(addDays(selected, n)));
+  const add = zh ? '添加日程' : 'Add event';
+  function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const title = String(f.get('title')).trim();
+    if (!title) return;
+    const time = String(f.get('start'));
+    const endTime = String(f.get('end'));
+    const day = String(f.get('date'));
+    if (endTime && (!time || endTime <= time)) {
+      setTimeError(true);
+      return;
+    }
+    const values = { title, date: day, time, endTime, allDay: !time };
+    if (current) w.updateEvent(current.id, values);
+    else w.addEvent(values);
+    setTimeError(false);
+    setChoice(day);
+    setEdit(null);
+  }
+  return (
+    <section className="panel schedule-panel">
+      <header>
+        <CalendarDays />
+        <h2>
+          <button onClick={() => openCalendar(date)}>{zh ? '日程' : 'Schedule'}</button>
+        </h2>
+        <button className="ico" title={zh ? '打开日历' : 'Open calendar'} onClick={() => openCalendar(date)}>
+          <ArrowUpRight />
+        </button>
+      </header>
+      <div className="week">
+        <button className="ico" title={zh ? '上周' : 'Previous week'} onClick={() => shift(-7)}>
+          <ChevronLeft />
+        </button>
+        {days.map((d) => {
+          const k = dayKey(d);
+          return (
+            <button
+              key={k}
+              title={displayDate(d, w.data.settings.lang, 'full')}
+              aria-pressed={k === date}
+              className={k === dayKey() ? 'today' : ''}
+              onClick={() => setChoice(k)}
+            >
+              <small>{displayDate(d, w.data.settings.lang, 'weekday')}</small>
+              {d.getDate()}
+            </button>
+          );
+        })}
+        <button className="ico" title={zh ? '下周' : 'Next week'} onClick={() => shift(7)}>
+          <ChevronRight />
+        </button>
+      </div>
+      <div className="events">
+        {date !== dayKey() && (
+          <button className="return" onClick={() => setChoice('')}>
+            {displayDate(date, w.data.settings.lang)} · {zh ? '回到今天' : 'Back to today'}
+          </button>
+        )}
+        {events.map((e, i) => {
+          const past =
+            date < dayKey() ||
+            (today &&
+              !!e.time &&
+              (e.endTime ? e.endTime <= now : clockValue(e.time) + 30 <= clockValue(now)));
+          return (
+            <div key={e.id} className="schedule-entry">
+              {today && i === line && <NowLine time={now} zh={zh} />}
+              <button className={'event' + (past ? ' past' : '')} onClick={() => setEdit(e)}>
+                <time>{e.allDay || !e.time ? (zh ? '全天' : 'All day') : e.time}</time>
+                <i style={{ background: eventColors[e.color] }} />
+                <span>{e.title}</span>
+                {upcoming?.id === e.id && <small>{zh ? '下一项' : 'Next'}</small>}
               </button>
             </div>
-          </div>
-        </section>
-
-        {/* Today's Horizon (6 cols) */}
-        <section className="atelier-card rounded-2xl p-5 lg:col-span-6">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display flex items-center gap-2 text-xl" style={{ color: 'var(--ink-primary)' }}>
-              <CalendarIcon className="h-4 w-4" style={{ color: 'var(--accent-brass)' }} />
-              {t(lang, 'todaySchedule')}
-            </h2>
-            <button
-              onClick={() => setSurface('calendar')}
-              className="group flex items-center gap-1 text-xs font-medium hover:underline cursor-pointer"
-              style={{ color: 'var(--accent-brass)' }}
-            >
-              {t(lang, 'viewAll')}
-              <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
-            </button>
-          </div>
-
-          <div className="mt-4 space-y-2.5">
-            {todayEvents.length === 0 && todayDeadlines.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
-                <span className="text-lg opacity-45" style={{ color: 'var(--accent-brass)' }}>
-                  ◌
-                </span>
-                <p className="font-display text-sm italic" style={{ color: 'var(--ink-muted)' }}>
-                  {t(lang, 'noEventsToday')}
-                </p>
-              </div>
-            ) : (
-              <>
-                {todayEvents.map((ev) => (
-                  <div
-                    key={ev.id}
-                    className="flex items-center gap-3 rounded-xl border border-l-[3px] px-3.5 py-2.5 transition-colors hover:bg-[var(--bg-surface-hover)]"
-                    style={{
-                      background: 'var(--bg-surface)',
-                      borderColor: 'var(--border-subtle)',
-                      borderLeftColor: `var(--accent-${ev.color})`,
-                    }}
-                  >
-                    <span
-                      className="font-mono-num w-12 shrink-0 text-xs font-semibold"
-                      style={{ color: `var(--accent-${ev.color})` }}
-                    >
-                      {ev.allDay || !ev.time ? t(lang, 'allDay') : ev.time}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium" style={{ color: 'var(--ink-primary)' }}>
-                        {ev.title}
-                      </div>
-                      {ev.location && (
-                        <div className="truncate text-[11px]" style={{ color: 'var(--ink-muted)' }}>
-                          {ev.location}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
-                {todayDeadlines.map((task) => (
-                  <div
-                    key={task.id}
-                    className="flex items-center gap-3 rounded-xl border border-dashed px-3.5 py-2"
-                    style={{ borderColor: 'var(--border-default)', background: 'var(--bg-subtle)' }}
-                  >
-                    <span
-                      className="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
-                      style={{ background: 'var(--accent-vermilion-soft)', color: 'var(--accent-vermilion)' }}
-                    >
-                      ◆ {t(lang, 'deadlineBadge')}
-                    </span>
-                    <span className="truncate text-xs font-medium" style={{ color: 'var(--ink-primary)' }}>
-                      {task.title}
-                    </span>
-                  </div>
-                ))}
-              </>
-            )}
-          </div>
-        </section>
-
-        {/* 7-Day Cadence (6 cols) */}
-        <section className="atelier-card flex flex-col justify-between rounded-2xl p-5 lg:col-span-6">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-xl" style={{ color: 'var(--ink-primary)' }}>
-              {t(lang, 'weeklyFocus')}
-            </h2>
-            <span
-              className="font-mono-num rounded-full border px-2.5 py-0.5 text-xs font-medium"
-              style={{
-                background: 'var(--bg-surface)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--ink-secondary)',
-              }}
-            >
-              {focusStats.last7Days.reduce((sum, d) => sum + d.minutes, 0)} {t(lang, 'minsUnit')}
-            </span>
-          </div>
-
-          <div className="relative mt-5 flex h-32 items-end justify-between gap-2.5 px-1">
-            {/* Delicate horizontal reference guide */}
-            <div
-              className="pointer-events-none absolute inset-x-0 bottom-[52px] border-t border-dashed"
-              style={{ borderColor: 'var(--border-subtle)' }}
-              aria-hidden="true"
-            />
-            {focusStats.last7Days.map((d) => {
-              const pct = Math.max(7, Math.round((d.minutes / maxWeekMin) * 100));
-              const isTodayBar = d.day === tk;
-              return (
-                <div key={d.day} className="relative z-10 flex flex-1 flex-col items-center gap-1.5">
-                  <span className="font-mono-num text-[10px]" style={{ color: isTodayBar ? 'var(--accent-brass)' : 'var(--ink-muted)' }}>
-                    {d.minutes > 0 ? d.minutes : ''}
-                  </span>
-                  <div className="flex h-20 w-full items-end justify-center">
-                    <div
-                      className="w-full max-w-8 rounded-t-lg transition-all duration-300"
-                      style={{
-                        height: `${pct}%`,
-                        background: isTodayBar
-                          ? 'var(--btn-primary-bg, var(--accent-brass))'
-                          : d.minutes > 0
-                            ? 'var(--accent-brass-soft)'
-                            : 'var(--bg-subtle)',
-                        border: isTodayBar ? 'none' : '1px solid var(--border-subtle)',
-                        boxShadow: isTodayBar ? '0 0 14px var(--accent-glow)' : 'none',
-                      }}
-                    />
-                  </div>
-                  <span
-                    className="font-mono-num text-[10px] font-medium"
-                    style={{ color: isTodayBar ? 'var(--accent-brass-bright)' : 'var(--ink-muted)' }}
-                  >
-                    {d.label}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+          );
+        })}
+        {today && line < 0 && <NowLine time={now} zh={zh} />}
+        {!events.length && <p className="empty">{zh ? '当天没有日程。' : 'No events scheduled.'}</p>}
       </div>
+      <button className="quick" onClick={() => setEdit('new')}>
+        <Plus size={17} />
+        {add}
+      </button>
+      {edit && (
+        <Sheet
+          title={current ? (zh ? '编辑日程' : 'Edit event') : add}
+          close={() => {
+            setTimeError(false);
+            setEdit(null);
+          }}
+        >
+          <form onSubmit={save}>
+            <label>
+              {zh ? '日程' : 'Event'}
+              <input autoFocus name="title" required pattern=".*\S.*" defaultValue={current?.title} />
+            </label>
+            <section className="form-field">
+              {zh ? '日期' : 'Date'}
+              <DateField name="date" required defaultValue={date} />
+            </section>
+            <div>
+              <div className="form-field">
+                {zh ? '开始 · 留空为全天' : 'Start · blank for all day'}
+                <TimeField
+                  label={zh ? '开始' : 'Start'}
+                  name="start"
+                  defaultValue={current?.time}
+                  onChange={() => setTimeError(false)}
+                />
+              </div>
+              <div className="form-field">
+                {zh ? '结束' : 'End'}
+                <TimeField
+                  label={zh ? '结束' : 'End'}
+                  name="end"
+                  defaultValue={current?.endTime}
+                  onChange={() => setTimeError(false)}
+                />
+              </div>
+            </div>
+            {timeError && (
+              <p role="alert">{zh ? '结束时间须晚于开始时间' : 'Choose an end time after the start.'}</p>
+            )}
+            {current?.location && <p>{current.location}</p>}
+            <button className="primary">{current ? (zh ? '保存' : 'Save changes') : add}</button>
+          </form>
+        </Sheet>
+      )}
+    </section>
+  );
+}
+function NowLine({ time, zh }: { time: string; zh: boolean }) {
+  return (
+    <div className="now-line">
+      {zh ? '现在' : 'Now'} · {time}
     </div>
   );
 }

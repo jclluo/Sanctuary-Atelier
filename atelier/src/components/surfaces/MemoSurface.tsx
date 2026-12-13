@@ -1,10 +1,10 @@
 import { useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Eye, Feather, PlusSquare } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Eye, Feather, Loader2, PlusSquare } from 'lucide-react';
 import { useWorkbench } from '@/context/WorkbenchContext';
 import { t } from '@/lib/i18n';
 
 export function MemoSurface() {
-  const { data, setMemo, addTask, pushToast } = useWorkbench();
+  const { data, setMemo, addTask, pushToast, saveState, retrySave } = useWorkbench();
   const [preview, setPreview] = useState(false);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const lang = data.settings.lang;
@@ -43,7 +43,9 @@ export function MemoSurface() {
             {t(lang, 'memoHeading')}
           </h1>
           <p className="mt-1 text-sm" style={{ color: 'var(--ink-secondary)' }}>
-            {t(lang, 'memoSub')}
+            {lang === 'zh'
+              ? `${stats.chars} 字符 · ${data.memo.split('\n').length} 行`
+              : `${stats.words} words · ${data.memo.split('\n').length} lines`}
           </p>
         </div>
 
@@ -81,10 +83,37 @@ export function MemoSurface() {
             color: 'var(--ink-muted)',
           }}
         >
-          <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: 'var(--accent-sage)' }}>
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            {t(lang, 'memoSaved')}
-          </span>
+          {saveState.status === 'saving' ? (
+            <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: 'var(--accent-brass)' }}>
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              {lang === 'zh' ? '正在保存…' : 'Saving…'}
+            </span>
+          ) : saveState.status === 'retrying' || saveState.status === 'error' ? (
+            <button
+              type="button"
+              onClick={retrySave}
+              className="inline-flex items-center gap-1.5 font-medium underline-offset-2 hover:underline cursor-pointer"
+              style={{ color: 'var(--accent-vermilion)' }}
+              title={saveState.error}
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+              {lang === 'zh' ? '未保存，正在重试…' : 'Not saved, retrying…'}
+            </button>
+          ) : saveState.status === 'corrupt' ? (
+            <span
+              className="inline-flex items-center gap-1.5 font-medium"
+              style={{ color: 'var(--accent-vermilion)' }}
+              title={saveState.error}
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+              {lang === 'zh' ? '数据文件异常，已暂停保存' : 'Disk file corrupt — save paused'}
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: 'var(--accent-sage)' }}>
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              {t(lang, 'memoSaved')}
+            </span>
+          )}
           <span className="font-mono-num text-[11px]">{t(lang, 'wordsCount', { w: stats.words, c: stats.chars })}</span>
         </div>
 

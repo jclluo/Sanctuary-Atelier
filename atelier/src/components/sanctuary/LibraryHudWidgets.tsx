@@ -1,32 +1,15 @@
+import { dayIndex, displayDate, eventColors, weekdays } from '@/lib/calendar';
+import { t } from '@/lib/i18n';
 import { useEffect, useMemo, useState } from 'react';
-import {
-  Calendar,
-  Check,
-  CheckSquare,
-  ChevronLeft,
-  ChevronRight,
-  Pause,
-  Play,
-  RotateCcw,
-  X,
-} from 'lucide-react';
-import type { CalEvent, EventColor, Lang, PomodoroState, Task } from '@/types';
+import { Calendar, Check, CheckSquare, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import type { CalEvent, Lang, Task } from '@/types';
 
 export interface LibraryHudWidgetsProps {
   lang: Lang;
   todayKey: string;
-  pomo: PomodoroState;
-  remainingMs: number;
-  timeText: string;
-  phaseShort: string;
-  totalRounds: number;
   openTasks: Task[];
   events: CalEvent[];
   hideRightFolio?: boolean;
-  onStartOrResumePomo: () => void;
-  onPausePomo: () => void;
-  onResetPomo: () => void;
-  onOpenZen: () => void;
   onToggleTaskDone: (id: string) => void;
   onAddTask: (title: string) => void;
   onOpenTasks: () => void;
@@ -37,16 +20,7 @@ export interface LibraryHudWidgetsProps {
 
 type ActiveFolio = 'none' | 'todo' | 'calendar';
 
-const EVENT_DOT: Record<EventColor, string> = {
-  brass: '#b97a1c',
-  vermilion: '#c24a34',
-  sage: '#347d58',
-  abyss: '#2d6a9c',
-};
-
-const WEEKDAYS_ZH = ['一', '二', '三', '四', '五', '六', '日'];
-const WEEKDAYS_EN = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const EVENT_DOT = eventColors;
 
 function pad2(n: number) {
   return String(n).padStart(2, '0');
@@ -65,27 +39,12 @@ function parseKey(key: string): [number, number, number] {
   return [y, m - 1, d];
 }
 
-/**
- * Scheme 2 Diegetic Widgets for Claude's Noble Library C:
- * 1) Straight-on Left Limestone Pier Brass Pomodoro Plaque (flush below the gilded wall clock, zero perspective clash)
- * 2) Desk Brass Bell hotspot at (454, 355)
- * 3) Bottom-Right Ivory Parchment & Brass Scholar's Folio tabs (Todo & Calendar), parallel to camera plane
- */
 export function LibraryHudWidgets({
   lang,
   todayKey,
-  pomo,
-  remainingMs,
-  timeText,
-  phaseShort,
-  totalRounds,
   openTasks,
   events,
   hideRightFolio = false,
-  onStartOrResumePomo,
-  onPausePomo,
-  onResetPomo,
-  onOpenZen,
   onToggleTaskDone,
   onAddTask,
   onOpenTasks,
@@ -109,7 +68,7 @@ export function LibraryHudWidgets({
 
   const calendarCells = useMemo(() => {
     const first = new Date(viewYear, viewMonth, 1);
-    const startOffset = (first.getDay() + 6) % 7;
+    const startOffset = dayIndex(first);
     const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
     const cells: Array<{ day: number; key: string } | null> = [];
     for (let i = 0; i < startOffset; i++) cells.push(null);
@@ -148,104 +107,13 @@ export function LibraryHudWidgets({
     setSelectedDay(todayKey);
   };
 
-  const plannedMs = Math.max(1000, pomo.plannedSec * 1000);
-  const pomoProgress = pomo.status === 'idle' ? 0 : Math.max(0, Math.min(1, 1 - remainingMs / plannedMs));
-  const isRunning = pomo.status === 'running';
-
-  const [, todayM, todayD] = parseKey(todayKey);
-  const shortDateTag = lang === 'zh' ? `${todayM + 1}月${todayD}日` : `${MONTHS_EN[todayM]} ${todayD}`;
+  const shortDateTag = displayDate(todayKey, lang);
 
   const priorityColor = (p: number) =>
     p >= 3 ? '#c24a34' : p === 2 ? '#b97a1c' : p === 1 ? '#7c5c32' : '#4a8564';
 
   return (
     <>
-      {/* 1. LEFT LIMESTONE PIER BRASS POMODORO PLAQUE (flush under gilded wall clock, straight-on plane) */}
-      <div
-        className="absolute z-[18] flex flex-col justify-between rounded-[9px] px-2 py-1.5 select-none"
-        style={{
-          left: 72,
-          top: 266,
-          width: 98,
-          height: 76,
-          background:
-            'linear-gradient(165deg, rgba(250, 243, 228, 0.94) 0%, rgba(238, 226, 200, 0.94) 100%)',
-          border: '1.5px solid rgba(164, 122, 54, 0.78)',
-          boxShadow:
-            'inset 0 1px 0 rgba(255, 253, 246, 0.9), inset 0 -1px 3px rgba(120, 86, 36, 0.16), 0 4px 12px rgba(42, 28, 12, 0.24)',
-        }}
-      >
-        <div className="flex items-center justify-between text-[7.5px] font-bold uppercase tracking-wider text-[#7c5624]">
-          <span className="truncate">{phaseShort}</span>
-          <span className="font-mono">{pomo.round}/{totalRounds}</span>
-        </div>
-
-        <button
-          type="button"
-          onClick={onOpenZen}
-          title={lang === 'zh' ? '进入全屏专注' : 'Open Zen Focus'}
-          className="my-0.5 flex cursor-pointer items-center justify-center rounded py-0.5 font-mono text-[17px] font-bold leading-none tracking-tight text-[#2d1c0e] transition-colors hover:bg-[#d8b778]/25"
-        >
-          {timeText}
-        </button>
-
-        {/* Fine gilded progress rule */}
-        <div className="h-[2.5px] w-full overflow-hidden rounded-full bg-[#b99658]/28">
-          <div
-            className="h-full rounded-full transition-all duration-300"
-            style={{
-              width: `${(pomoProgress * 100).toFixed(1)}%`,
-              background: isRunning
-                ? 'linear-gradient(90deg, #b8791a, #e2a43b)'
-                : '#9d7438',
-            }}
-          />
-        </div>
-
-        <div className="mt-1 flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => {
-              if (isRunning) {
-                onPausePomo();
-                onReact?.(
-                  lang === 'zh'
-                    ? '先歇口气，趁红茶还温热喝一口吧。'
-                    : 'Take a brief pause while the tea is still warm.',
-                );
-              } else {
-                onStartOrResumePomo();
-                onReact?.(
-                  lang === 'zh'
-                    ? '计时开始了，专注期间我会替你守着书房的。'
-                    : 'Timer started. I will keep the study quiet for you.',
-                  true,
-                );
-              }
-            }}
-            className="flex flex-1 cursor-pointer items-center justify-center gap-0.5 rounded py-0.5 text-[8px] font-bold transition-all"
-            style={{
-              background: isRunning
-                ? 'rgba(154, 108, 42, 0.16)'
-                : 'linear-gradient(180deg, #c68b2c 0%, #9b6616 100%)',
-              color: isRunning ? '#593714' : '#fffaf0',
-              border: isRunning ? '1px solid rgba(154, 108, 42, 0.4)' : 'none',
-            }}
-          >
-            {isRunning ? <Pause className="h-2.5 w-2.5" /> : <Play className="h-2.5 w-2.5" />}
-            <span>{isRunning ? (lang === 'zh' ? '暂停' : 'Pause') : (lang === 'zh' ? '开始' : 'Start')}</span>
-          </button>
-          <button
-            type="button"
-            onClick={onResetPomo}
-            title={lang === 'zh' ? '重置' : 'Reset'}
-            className="flex h-[17px] w-[18px] shrink-0 cursor-pointer items-center justify-center rounded border border-[#a87e3c]/40 bg-[#f6eedc] text-[#6d4a1e] hover:bg-[#ebdcb9]"
-          >
-            <RotateCcw className="h-2.5 w-2.5" />
-          </button>
-        </div>
-      </div>
-
       {/* 2. DESK BRASS BELL HOTSPOT (aligned over the brass desk bell at x=454, y=355) */}
       <button
         type="button"
@@ -266,8 +134,7 @@ export function LibraryHudWidgets({
               background:
                 'linear-gradient(162deg, rgba(252, 247, 236, 0.96) 0%, rgba(242, 232, 210, 0.96) 100%)',
               border: '1.5px solid rgba(176, 134, 62, 0.65)',
-              boxShadow:
-                'inset 0 1px 0 rgba(255, 254, 249, 0.95), 0 16px 36px -10px rgba(38, 24, 10, 0.42)',
+              boxShadow: 'inset 0 1px 0 rgba(255, 254, 249, 0.95), 0 16px 36px -10px rgba(38, 24, 10, 0.42)',
               backdropFilter: 'blur(12px)',
             }}
           >
@@ -320,9 +187,7 @@ export function LibraryHudWidgets({
                         <span className="mt-[2px] flex h-3 w-3 shrink-0 items-center justify-center rounded-[3px] border border-[#7d5a2b]/65 bg-[#fffcf5] group-hover:border-[#b57818]">
                           {task.status === 'done' && <Check className="h-2.5 w-2.5 text-[#8a5508]" />}
                         </span>
-                        <span className="line-clamp-2 flex-1 leading-snug text-[#2d1c0e]">
-                          {task.title}
-                        </span>
+                        <span className="line-clamp-2 flex-1 leading-snug text-[#2d1c0e]">{task.title}</span>
                         <span
                           className="mt-[4px] h-1.5 w-1.5 shrink-0 rounded-full"
                           style={{ background: priorityColor(task.priority) }}
@@ -341,7 +206,9 @@ export function LibraryHudWidgets({
                       if (e.key === 'Enter' && quickTask.trim()) {
                         onAddTask(quickTask.trim());
                         setQuickTask('');
-                        onReact?.(lang === 'zh' ? '已经工整记进待办手记了。' : 'Recorded neatly in the ledger.');
+                        onReact?.(
+                          lang === 'zh' ? '已经工整记进待办手记了。' : 'Recorded neatly in the ledger.',
+                        );
                       }
                     }}
                     placeholder={lang === 'zh' ? '写一件事，回车记录…' : 'Write an entry, Enter…'}
@@ -357,13 +224,12 @@ export function LibraryHudWidgets({
                     onClick={jumpToday}
                     className="cursor-pointer font-display text-[13px] font-semibold text-[#3b220e] hover:text-[#9c6414]"
                   >
-                    {lang === 'zh'
-                      ? `${viewYear}年 ${viewMonth + 1}月`
-                      : `${MONTHS_EN[viewMonth]} ${viewYear}`}
+                    {displayDate(new Date(viewYear, viewMonth, 1), lang, 'month')}
                   </button>
                   <div className="flex items-center gap-0.5">
                     <button
                       type="button"
+                      aria-label={t(lang, 'prevMonth')}
                       onClick={() => stepMonth(-1)}
                       className="cursor-pointer rounded p-0.5 text-[#7a582b] hover:bg-[#d8bc86]/35"
                     >
@@ -371,6 +237,7 @@ export function LibraryHudWidgets({
                     </button>
                     <button
                       type="button"
+                      aria-label={t(lang, 'nextMonth')}
                       onClick={() => stepMonth(1)}
                       className="cursor-pointer rounded p-0.5 text-[#7a582b] hover:bg-[#d8bc86]/35"
                     >
@@ -388,9 +255,11 @@ export function LibraryHudWidgets({
                 </div>
 
                 <div className="mt-1.5 grid grid-cols-7 text-center text-[8.5px] font-semibold text-[#8c6b3f]">
-                  {(lang === 'zh' ? WEEKDAYS_ZH : WEEKDAYS_EN).map((w, i) => (
-                    <span key={i}>{w}</span>
-                  ))}
+                  {weekdays(lang)
+                    .map((w) => w[0])
+                    .map((w, i) => (
+                      <span key={i}>{w}</span>
+                    ))}
                 </div>
 
                 <div className="mt-0.5 grid grid-cols-7 gap-y-[1px] text-center">
@@ -435,12 +304,17 @@ export function LibraryHudWidgets({
                       </div>
                     ) : (
                       selectedEvents.map((ev) => (
-                        <div key={ev.id} className="flex items-center gap-1.5 rounded bg-[#eadbb8]/45 px-1.5 py-0.5">
+                        <div
+                          key={ev.id}
+                          className="flex items-center gap-1.5 rounded bg-[#eadbb8]/45 px-1.5 py-0.5"
+                        >
                           <span
                             className="h-1.5 w-1.5 shrink-0 rounded-full"
                             style={{ background: EVENT_DOT[ev.color] ?? '#b97a1c' }}
                           />
-                          {ev.time && <span className="shrink-0 font-mono text-[8.5px] text-[#7a5220]">{ev.time}</span>}
+                          {ev.time && (
+                            <span className="shrink-0 font-mono text-[8.5px] text-[#7a5220]">{ev.time}</span>
+                          )}
                           <span className="truncate text-[#2d1c0e]">{ev.title}</span>
                         </div>
                       ))
@@ -460,23 +334,14 @@ export function LibraryHudWidgets({
           </section>
         )}
 
-        {/* Twin Ivory-and-Brass Bookmark Tabs */}
-        <div
-          className="pointer-events-auto flex items-center gap-1.5 rounded-xl p-1"
-          style={{
-            background: 'rgba(248, 241, 226, 0.88)',
-            border: '1px solid rgba(176, 134, 62, 0.52)',
-            boxShadow: 'inset 0 1px 0 rgba(255, 254, 248, 0.85), 0 8px 22px rgba(42, 26, 10, 0.25)',
-            backdropFilter: 'blur(10px)',
-          }}
-        >
+        <div className="pointer-events-auto flex items-center gap-1 rounded-full p-1 folio-glass">
           <button
             type="button"
             onClick={() => setActiveFolio((v) => (v === 'todo' ? 'none' : 'todo'))}
             className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1 text-[10.5px] font-semibold transition-all"
             style={{
-              background: activeFolio === 'todo' ? '#a96d14' : 'transparent',
-              color: activeFolio === 'todo' ? '#fffaf0' : '#3a2410',
+              background: activeFolio === 'todo' ? '#ffffff28' : 'transparent',
+              color: activeFolio === 'todo' ? '#ffda91' : '#fff7ec',
             }}
           >
             <CheckSquare className="h-3 w-3" />
@@ -485,7 +350,7 @@ export function LibraryHudWidgets({
               className="rounded-full px-1.5 py-[1px] font-mono text-[9px]"
               style={{
                 background: activeFolio === 'todo' ? 'rgba(255,250,240,0.22)' : 'rgba(169,109,20,0.14)',
-                color: activeFolio === 'todo' ? '#fffaf0' : '#85520d',
+                color: activeFolio === 'todo' ? '#fffaf0' : '#ffda91',
               }}
             >
               {openTasks.length}
@@ -499,8 +364,8 @@ export function LibraryHudWidgets({
             onClick={() => setActiveFolio((v) => (v === 'calendar' ? 'none' : 'calendar'))}
             className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1 text-[10.5px] font-semibold transition-all"
             style={{
-              background: activeFolio === 'calendar' ? '#a96d14' : 'transparent',
-              color: activeFolio === 'calendar' ? '#fffaf0' : '#3a2410',
+              background: activeFolio === 'calendar' ? '#ffffff28' : 'transparent',
+              color: activeFolio === 'calendar' ? '#ffda91' : '#fff7ec',
             }}
           >
             <Calendar className="h-3 w-3" />

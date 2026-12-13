@@ -1,457 +1,268 @@
+import { useEffect, useRef, useState } from 'react';
 import {
-  BookOpen,
-  Calendar,
-  CheckSquare,
-  FileText,
-  Globe,
-  LayoutDashboard,
-  Moon,
-  PanelRight,
+  CalendarDays,
+  CircleCheck,
+  LayoutGrid,
+  ListMusic,
+  NotebookPen,
+  Pause,
+  Play,
   Search,
-  Settings,
-  Sparkles,
-  Sun,
+  Settings2,
+  Shuffle,
+  SkipBack,
+  SkipForward,
   Timer,
-  Waves,
+  Volume2,
+  VolumeX,
+  AudioLines,
 } from 'lucide-react';
 import { useWorkbench } from '@/context/WorkbenchContext';
-import type { SanctuaryScene, Surface } from '@/types';
-import { formatMMSS } from '@/lib/pomodoro';
-import { t } from '@/lib/i18n';
-import { AnalogClock } from '@/components/AnalogClock';
-import { MusicDeck } from '@/components/MusicDeck';
-import { CompanionDrawer } from '@/components/CompanionDrawer';
-import { OverviewSurface } from '@/components/surfaces/OverviewSurface';
-import { TasksSurface } from '@/components/surfaces/TasksSurface';
-import { CalendarSurface } from '@/components/surfaces/CalendarSurface';
-import { PomodoroSurface } from '@/components/surfaces/PomodoroSurface';
-import { MemoSurface } from '@/components/surfaces/MemoSurface';
+import { useRemainingMs } from '@/lib/clock';
+import { dayKey, formatMMSS, musicIndex, MUSIC_TRACKS } from '@/lib/pomodoro';
+import { MusicConsolePopup } from './MusicDeck';
+import { CompanionDrawer } from './CompanionDrawer';
+import { OverviewSurface } from './surfaces/OverviewSurface';
+import { TasksSurface } from './surfaces/TasksSurface';
+import { CalendarSurface } from './surfaces/CalendarSurface';
+import { PomodoroSurface } from './surfaces/PomodoroSurface';
+import { MemoSurface } from './surfaces/MemoSurface';
 
-const SCENE_PREVIEW: Record<SanctuaryScene, string> = {
-  'claude-desk': '/assets/scenes/claude/library.jpg',
-  'claude-reading': '/assets/scenes/reading-bg.webp',
-  'whale-bedroom': '/assets/scenes/whale/bedroom.jpg',
-};
+const tabs = [
+  ['overview', LayoutGrid, 'Today', '今天'],
+  ['tasks', CircleCheck, 'Tasks', '任务'],
+  ['calendar', CalendarDays, 'Calendar', '日历'],
+  ['pomodoro', Timer, 'Focus', '专注'],
+  ['memo', NotebookPen, 'Notes', '手记'],
+] as const;
+
+function FocusTabClock() {
+  const { data } = useWorkbench();
+  const remainingMs = useRemainingMs(data.pomo);
+  return <span className="clock-chip"> · {formatMMSS(remainingMs)}</span>;
+}
 
 export function AtelierLayout() {
-  const {
-    data,
-    surface,
-    setSurface,
-    setMode,
-    aiOpen,
-    setAiOpen,
-    setCmdOpen,
-    setSettingsOpen,
-    remainingMs,
-    updateSettings,
-    setSanctuaryScene,
-  } = useWorkbench();
-
-  const lang = data.settings.lang;
-  const scene = data.settings.sanctuaryScene;
-  const isWhale = scene === 'whale-bedroom';
-  const openCount = data.tasks.filter((item) => item.status !== 'done' && item.status !== 'archived').length;
-
-  const navItems: Array<{ id: Surface; label: string; icon: React.ReactNode; badge?: string }> = [
-    { id: 'overview', label: t(lang, 'navOverview'), icon: <LayoutDashboard className="h-4 w-4" /> },
-    {
-      id: 'tasks',
-      label: t(lang, 'navTasks'),
-      icon: <CheckSquare className="h-4 w-4" />,
-      badge: openCount > 0 ? String(openCount) : undefined,
-    },
-    { id: 'calendar', label: t(lang, 'navCalendar'), icon: <Calendar className="h-4 w-4" /> },
-    {
-      id: 'pomodoro',
-      label: t(lang, 'navPomodoro'),
-      icon: <Timer className="h-4 w-4" />,
-      badge: data.pomo.status === 'running' ? formatMMSS(remainingMs) : undefined,
-    },
-    { id: 'memo', label: t(lang, 'navMemo'), icon: <FileText className="h-4 w-4" /> },
-  ];
-
-  const roomLabel =
-    scene === 'whale-bedroom'
-      ? t(lang, 'sceneWhaleBedroom')
-      : scene === 'claude-reading'
-        ? t(lang, 'sceneClaudeReading')
-        : t(lang, 'sceneClaudeDesk');
-
-  const subtitle = isWhale
-    ? lang === 'zh'
-      ? '深海潮汐室'
-      : 'Tide Observatory'
-    : t(lang, 'appSubtitle');
+  const w = useWorkbench();
+  const { data, surface, setSurface, setAiOpen, aiOpen } = w;
+  const zh = data.settings.lang === 'zh';
+  const [day, setDay] = useState(dayKey());
+  const active = data.pomo.status !== 'idle';
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !w.settingsOpen && !w.cmdOpen && !w.zenOpen) setAiOpen(false);
+    };
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [w.settingsOpen, w.cmdOpen, w.zenOpen, setAiOpen]);
 
   return (
-    <div className="atelier-grain flex h-full w-full overflow-hidden">
-      {/* Left Atelier Navigation Rail */}
-      <aside
-        className="relative z-10 hidden h-full w-[216px] shrink-0 flex-col justify-between gap-4 overflow-y-auto border-r px-3 py-4 md:flex xl:w-[248px] xl:px-3.5"
-        style={{
-          background: 'var(--bg-elevated)',
-          borderColor: 'var(--border-subtle)',
-          boxShadow: 'inset -1px 0 0 var(--surface-highlight)',
-          paddingTop: 'max(1rem, env(safe-area-inset-top))',
-          paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
-          paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',
-        }}
-      >
-        <div className="space-y-5">
-          {/* Brand Emblem + Live Horological Clock */}
-          <div className="flex items-center justify-between px-1 pt-0.5">
-            <div className="flex items-center gap-3">
-              <AnalogClock size={38} className="shrink-0 drop-shadow-sm" />
-              <div className="min-w-0">
-                <div
-                  className="font-display text-[19px] leading-tight tracking-tight"
-                  style={{ color: 'var(--ink-primary)' }}
-                >
-                  {t(lang, 'appTitle')}
-                </div>
-                <div
-                  className="mt-0.5 flex items-center gap-1.5 text-[9.5px] font-semibold uppercase tracking-[0.2em]"
-                  style={{ color: 'var(--accent-brass)' }}
-                >
-                  <span
-                    className="h-1.5 w-1.5 rounded-full"
-                    style={{
-                      background: isWhale ? 'var(--accent-lantern)' : 'var(--accent-brass)',
-                      boxShadow: `0 0 8px ${isWhale ? 'var(--accent-lantern)' : 'var(--accent-glow)'}`,
-                    }}
-                  />
-                  <span className="truncate">{subtitle}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Command Launcher Pill */}
-          <button
-            onClick={() => setCmdOpen(true)}
-            className="group flex w-full items-center justify-between rounded-xl border px-3 py-2 text-xs transition-all hover:border-[var(--border-strong)] cursor-pointer"
-            style={{
-              background: 'var(--bg-surface)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--ink-muted)',
-              boxShadow: 'inset 0 1px 0 var(--surface-highlight)',
-            }}
-          >
-            <span className="flex items-center gap-2 transition-colors group-hover:text-[var(--ink-secondary)]">
-              <Search className="h-3.5 w-3.5" style={{ color: 'var(--accent-brass)' }} />
-              {t(lang, 'searchPlaceholder')}
-            </span>
-            <kbd
-              className="rounded-md border px-1.5 py-0.5 font-mono-num text-[10px]"
-              style={{
-                background: 'var(--bg-elevated)',
-                borderColor: 'var(--border-default)',
-                color: 'var(--ink-secondary)',
-              }}
-            >
-              {t(lang, 'shortcutHint')}
-            </kbd>
+    <div className="desk" data-home={surface === 'overview'}>
+      <header className="mast">
+        <div className="frame">
+          <button className="wordmark" onClick={() => setSurface('overview')}>
+            <svg viewBox="0 0 44 44" width="39" fill="none" stroke="currentColor" aria-hidden="true">
+              <path d="M22 3A19 19 0 1 0 41 22M24 6A16 16 0 1 0 38 24" strokeWidth="1.4" />
+              <path d="M9 26Q16 14 24 25T39 26M12 30Q18 22 24 30T34 32" strokeWidth="1.6" />
+              <path d="M32 1Q32 10 41 11Q32 12 32 21Q31 12 23 11Q31 10 32 1" fill="currentColor" />
+              <circle cx="17" cy="14" r="1" fill="currentColor" />
+            </svg>
+            Atelier
           </button>
-
-          {/* Primary Surface Nav */}
-          <nav className="space-y-1">
-            {navItems.map((item) => {
-              const active = surface === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => setSurface(item.id)}
-                  className="group relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13.5px] font-medium transition-all cursor-pointer"
-                  style={{
-                    background: active ? 'var(--accent-brass-soft)' : 'transparent',
-                    color: active ? 'var(--accent-brass-bright)' : 'var(--ink-secondary)',
-                    border: active ? '1px solid var(--border-default)' : '1px solid transparent',
-                  }}
-                >
-                  {/* Architectural active left glow rail */}
-                  <span
-                    className="absolute left-0 top-2 bottom-2 w-[2.5px] rounded-r-full transition-all duration-200"
-                    style={{
-                      background: active ? 'var(--accent-brass)' : 'transparent',
-                      boxShadow: active ? '0 0 10px var(--accent-glow)' : 'none',
-                      opacity: active ? 1 : 0,
-                    }}
-                  />
-                  <span className="flex items-center gap-2.5">
-                    <span
-                      className="transition-colors"
-                      style={{ color: active ? 'var(--accent-brass)' : 'var(--ink-muted)' }}
-                    >
-                      {item.icon}
-                    </span>
-                    <span className="transition-colors group-hover:text-[var(--ink-primary)]">
-                      {item.label}
-                    </span>
-                  </span>
-                  {item.badge && (
-                    <span
-                      className="font-mono-num rounded-md px-1.5 py-0.5 text-[10px] font-semibold"
-                      style={{
-                        background: active ? 'var(--accent-brass)' : 'var(--bg-subtle)',
-                        color: active ? 'var(--ink-on-accent)' : 'var(--ink-muted)',
-                      }}
-                    >
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Bottom Dock: Living Sanctuary Room Portal + Lofi Deck */}
-        <div className="space-y-2.5">
-          <div
-            className="overflow-hidden rounded-xl border transition-colors"
-            style={{
-              background: 'var(--bg-surface)',
-              borderColor: 'var(--border-default)',
-              boxShadow: 'var(--shadow-card)',
-            }}
-          >
-            <button
-              onClick={() => setMode('sanctuary')}
-              className="group relative flex w-full items-center gap-3 p-2.5 text-left transition-colors hover:bg-[var(--bg-subtle)] cursor-pointer"
-            >
-              <div className="relative h-10 w-14 shrink-0 overflow-hidden rounded-lg border" style={{ borderColor: 'var(--border-subtle)' }}>
-                <img
-                  src={SCENE_PREVIEW[scene]}
-                  alt={roomLabel}
-                  className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                />
-                <span
-                  className="absolute bottom-1 right-1 h-2 w-2 rounded-full ring-2 ring-black/60"
-                  style={{
-                    background: isWhale ? 'var(--accent-lantern)' : 'var(--accent-brass)',
-                  }}
-                />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div
-                  className="flex items-center gap-1 text-xs font-semibold"
-                  style={{ color: 'var(--accent-brass-bright)' }}
-                >
-                  {isWhale ? <Waves className="h-3 w-3 shrink-0" /> : <Sparkles className="h-3 w-3 shrink-0" />}
-                  <span className="truncate">{roomLabel}</span>
-                </div>
-                <div className="mt-0.5 truncate text-[10px]" style={{ color: 'var(--ink-muted)' }}>
-                  {lang === 'zh' ? '进入实景圣殿 ▸' : 'Step into Sanctuary ▸'}
-                </div>
-              </div>
-            </button>
-
-            {/* Instant Room Threshold Stepper */}
-            <div
-              className="grid grid-cols-3 border-t p-1 gap-1"
-              style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
-            >
-              {(
-                [
-                  ['claude-desk', lang === 'zh' ? '书桌' : 'Desk', <Sparkles key="d" className="h-2.5 w-2.5" />, '#e5aa3b'],
-                  ['claude-reading', lang === 'zh' ? '书房' : 'Read', <BookOpen key="r" className="h-2.5 w-2.5" />, '#e5aa3b'],
-                  ['whale-bedroom', lang === 'zh' ? '潮汐' : 'Tide', <Waves key="w" className="h-2.5 w-2.5" />, '#54c8ec'],
-                ] as const
-              ).map(([id, label, icon, swatch]) => {
-                const active = scene === id;
-                return (
-                  <button
-                    key={id}
-                    onClick={() => setSanctuaryScene(id)}
-                    className="flex items-center justify-center gap-1 rounded-lg py-1 text-[10px] font-medium transition-all cursor-pointer"
-                    style={{
-                      background: active ? 'var(--accent-brass-soft)' : 'transparent',
-                      color: active ? 'var(--accent-brass-bright)' : 'var(--ink-muted)',
-                      border: active ? '1px solid var(--border-default)' : '1px solid transparent',
-                    }}
-                    title={label}
-                  >
-                    <span
-                      className="h-1.5 w-1.5 rounded-full shrink-0"
-                      style={{ background: swatch, opacity: active ? 1 : 0.45 }}
-                    />
-                    <span className="hidden xl:inline">{icon}</span>
-                    <span>{label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <MusicDeck />
-        </div>
-      </aside>
-
-      {/* Center Workspace Column */}
-      <div className="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Crisp Architectural Top Bar (solid surface avoids iPadOS Safari liquid-glass double blur) */}
-        <header
-          className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b px-4 sm:px-6"
-          style={{
-            background: 'var(--bg-elevated)',
-            borderColor: 'var(--border-subtle)',
-            paddingTop: 'env(safe-area-inset-top)',
-            paddingRight: 'max(1rem, env(safe-area-inset-right))',
-          }}
-        >
-          {/* Mobile Surface Tabs */}
-          <div className="flex items-center gap-1 overflow-x-auto md:hidden">
-            {navItems.map((item) => (
+          <nav aria-label={zh ? '工作台' : 'Workspace'}>
+            {tabs.map(([id, Icon, en, cn]) => (
               <button
-                key={item.id}
-                onClick={() => setSurface(item.id)}
-                className="rounded-lg p-2 transition-colors cursor-pointer"
-                style={{
-                  background: surface === item.id ? 'var(--accent-brass-soft)' : 'transparent',
-                  color: surface === item.id ? 'var(--accent-brass-bright)' : 'var(--ink-muted)',
+                key={id}
+                aria-current={surface === id ? 'page' : undefined}
+                onClick={() => {
+                  if (id === 'calendar') setDay(dayKey());
+                  setSurface(id);
                 }}
-                aria-label={item.label}
               >
-                {item.icon}
+                <Icon size={17} />
+                {zh ? cn : en}
+                {id === 'pomodoro' && active && <FocusTabClock />}
               </button>
             ))}
+          </nav>
+          <div className="tools">
+            <button
+              className="ico"
+              title={zh ? '命令菜单 (Ctrl K)' : 'Commands (Ctrl K)'}
+              onClick={() => w.setCmdOpen(true)}
+            >
+              <Search />
+            </button>
+            <button className="ico" title={zh ? '设置' : 'Settings'} onClick={() => w.setSettingsOpen(true)}>
+              <Settings2 />
+            </button>
+            <span />
+            <button
+              className="portrait"
+              aria-expanded={aiOpen}
+              title={zh ? '与伙伴聊天' : 'Chat with companion'}
+              onClick={() => setAiOpen(true)}
+            >
+              <img
+                alt=""
+                src={'/assets/portraits/' + data.settings.companion + '/' + w.expression + '.jpg'}
+              />
+            </button>
           </div>
+        </div>
+      </header>
+      <main key={surface} data-surface={surface} className={surface === 'overview' ? 'dashboard' : 'detail'}>
+        {surface === 'overview' && (
+          <OverviewSurface
+            openCalendar={(d) => {
+              setDay(d);
+              setSurface('calendar');
+            }}
+          />
+        )}
+        {surface === 'tasks' && <TasksSurface />}
+        {surface === 'calendar' && <CalendarSurface initialDay={day} />}
+        {surface === 'pomodoro' && <PomodoroSurface />}
+        {surface === 'memo' && <MemoSurface />}
+      </main>
+      <Player />
+      <div className="chat">
+        <CompanionDrawer />
+      </div>
+    </div>
+  );
+}
 
-          {/* Live Pomodoro Ticker Pill (desktop left) */}
+function time(seconds: number) {
+  return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
+}
+function Player() {
+  const w = useWorkbench();
+  const { music, lang } = w.data.settings;
+  const zh = lang === 'zh';
+  const tr = MUSIC_TRACKS[musicIndex(music.trackIndex)];
+  const [popup, setPopup] = useState<'tracks' | 'ambience' | null>(null);
+  const anchor = useRef<HTMLButtonElement>(null);
+  const mixer = useRef<HTMLButtonElement>(null);
+  const audible = useRef(55);
+  const seconds = w.musicDuration || tr.secs;
+  const tide = [
+    'bathyal-tide',
+    'moonlit-swell',
+    'indigo-observatory',
+    'pelagic-drift',
+    'twin-star-lullaby',
+    'blue-hour-ferry',
+    'sea-glass',
+    'sounding-line',
+    'where-whales-sleep',
+  ].includes(tr.id);
+  return (
+    <footer className="player">
+      <div className="frame">
+        <button
+          className="track"
+          ref={anchor}
+          onClick={() => setPopup(popup === 'tracks' ? null : 'tracks')}
+          title={zh ? '播放列表' : 'Playlist'}
+        >
+          <img alt="" src={tide ? '/assets/scenes/whale/bedroom.jpg' : '/assets/scenes/claude/library.jpg'} />
+          <span>
+            <b>{zh ? tr.zh : tr.title}</b>
+            <small>{zh ? '书斋电台' : 'Atelier Radio'}</small>
+          </span>
+          {w.musicPlaying && (
+            <i>
+              {w.musicLevels.slice(0, 5).map((v, i) => (
+                <em key={i} style={{ height: 3 + v * 18 }} />
+              ))}
+            </i>
+          )}
+        </button>
+        <div className="transport">
           <button
-            onClick={() => setSurface('pomodoro')}
-            className="group hidden items-center gap-2.5 rounded-full border px-3.5 py-1.5 text-xs transition-all hover:border-[var(--border-strong)] md:inline-flex cursor-pointer"
-            style={{
-              background: 'var(--bg-surface)',
-              borderColor: data.pomo.status === 'running' ? 'var(--border-strong)' : 'var(--border-subtle)',
-              boxShadow: 'inset 0 1px 0 var(--surface-highlight)',
+            className="ico extra"
+            aria-pressed={music.shuffle}
+            title={zh ? '随机播放' : 'Shuffle'}
+            onClick={() => w.musicSetShuffle(!music.shuffle)}
+          >
+            <Shuffle />
+          </button>
+          <button className="ico" title={zh ? '上一首' : 'Previous track'} onClick={() => w.musicStep(-1)}>
+            <SkipBack fill="currentColor" />
+          </button>
+          <button
+            className="soundPlay"
+            title={w.musicPlaying ? (zh ? '暂停音乐' : 'Pause music') : zh ? '播放音乐' : 'Play music'}
+            onClick={w.musicToggle}
+          >
+            {w.musicPlaying ? (
+              <Pause size={16} fill="currentColor" />
+            ) : (
+              <Play size={16} fill="currentColor" />
+            )}
+          </button>
+          <button className="ico" title={zh ? '下一首' : 'Next track'} onClick={() => w.musicStep(1)}>
+            <SkipForward fill="currentColor" />
+          </button>
+          <button className="ico extra" title={zh ? '曲目' : 'Tracks'} onClick={() => setPopup('tracks')}>
+            <ListMusic />
+          </button>
+        </div>
+        <label className="seek">
+          {time(w.musicTime)}
+          <input
+            type="range"
+            aria-label={zh ? '进度' : 'Seek'}
+            min="0"
+            step=".1"
+            max={seconds}
+            value={Math.min(w.musicTime, seconds)}
+            style={{ backgroundSize: (100 * w.musicTime) / seconds + '% 100%' }}
+            onChange={(e) => w.musicSeek(+e.target.value)}
+          />
+          {time(seconds)}
+        </label>
+        <div className="mix">
+          <button
+            className="ico volume"
+            title={zh ? '静音切换' : 'Toggle mute'}
+            onClick={() => {
+              if (music.volume) audible.current = music.volume;
+              w.musicSetVolume(music.volume ? 0 : audible.current);
             }}
           >
-            <span
-              className={`h-2 w-2 rounded-full ${data.pomo.status === 'running' ? 'animate-pulse' : ''}`}
-              style={{
-                background:
-                  data.pomo.status === 'running'
-                    ? data.pomo.phase === 'focus'
-                      ? 'var(--accent-brass)'
-                      : 'var(--accent-sage)'
-                    : 'var(--ink-muted)',
-                boxShadow:
-                  data.pomo.status === 'running'
-                    ? `0 0 8px ${data.pomo.phase === 'focus' ? 'var(--accent-glow)' : 'var(--sage-glow)'}`
-                    : 'none',
-              }}
-            />
-            <span className="font-mono-num font-semibold tracking-tight" style={{ color: 'var(--ink-primary)' }}>
-              {formatMMSS(remainingMs)}
-            </span>
-            <span className="h-3 w-px" style={{ background: 'var(--border-subtle)' }} />
-            <span className="text-[10.5px] font-medium uppercase tracking-[0.14em]" style={{ color: 'var(--ink-muted)' }}>
-              {data.pomo.phase === 'focus' ? t(lang, 'phaseFocus') : t(lang, 'phaseShort')}
-            </span>
+            {music.volume ? <Volume2 /> : <VolumeX />}
           </button>
-
-          {/* Right Action Controls */}
-          <div className="ml-auto flex items-center gap-1.5">
-            {/* Mode Segmented Toggle */}
-            <div
-              className="flex rounded-xl border p-0.5 text-xs"
-              style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            >
-              <button
-                onClick={() => setMode('atelier')}
-                className="rounded-lg px-2.5 py-1 font-medium cursor-pointer"
-                style={{
-                  background: 'var(--accent-brass-soft)',
-                  color: 'var(--accent-brass-bright)',
-                }}
-              >
-                {t(lang, 'modeAtelier')}
-              </button>
-              <button
-                onClick={() => setMode('sanctuary')}
-                className="flex items-center gap-1 rounded-lg px-2.5 py-1 font-medium transition-colors hover:text-[var(--ink-primary)] cursor-pointer"
-                style={{ color: 'var(--ink-muted)' }}
-              >
-                {isWhale ? <Waves className="h-3 w-3" /> : <Sparkles className="h-3 w-3" />}
-                {t(lang, 'modeSanctuary')}
-              </button>
-            </div>
-
-            <button
-              onClick={() => updateSettings({ lang: lang === 'en' ? 'zh' : 'en' })}
-              className="flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors hover:border-[var(--border-strong)] cursor-pointer"
-              style={{
-                background: 'var(--bg-surface)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--ink-secondary)',
-              }}
-              title="Switch language"
-            >
-              <Globe className="h-3.5 w-3.5" />
-              <span className="font-mono-num text-[11px]">{lang === 'en' ? 'EN' : '中'}</span>
-            </button>
-
-            <button
-              onClick={() => updateSettings({ theme: data.settings.theme === 'dark' ? 'light' : 'dark' })}
-              className="rounded-xl border p-1.5 transition-colors hover:border-[var(--border-strong)] hover:text-[var(--accent-brass)] cursor-pointer"
-              style={{
-                background: 'var(--bg-surface)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--ink-secondary)',
-              }}
-              title="Toggle dark / light lighting"
-            >
-              {data.settings.theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-
-            <button
-              onClick={() => setSettingsOpen(true)}
-              className="rounded-xl border p-1.5 transition-colors hover:border-[var(--border-strong)] hover:text-[var(--accent-brass)] cursor-pointer"
-              style={{
-                background: 'var(--bg-surface)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--ink-secondary)',
-              }}
-              title={t(lang, 'settingsTitle')}
-            >
-              <Settings className="h-4 w-4" />
-            </button>
-
-            <button
-              onClick={() => setAiOpen((v) => !v)}
-              className="rounded-xl border p-1.5 transition-colors cursor-pointer"
-              style={{
-                background: aiOpen ? 'var(--accent-brass-soft)' : 'var(--bg-surface)',
-                borderColor: aiOpen ? 'var(--border-strong)' : 'var(--border-subtle)',
-                color: aiOpen ? 'var(--accent-brass-bright)' : 'var(--ink-secondary)',
-              }}
-              title="Toggle Companion AI"
-            >
-              <PanelRight className="h-4 w-4" />
-            </button>
-          </div>
-        </header>
-
-        {/* Scrollable Main Surface */}
-        <main
-          className="min-h-0 flex-1 overflow-y-auto px-4 pt-5 sm:px-6 lg:px-8 lg:pt-6"
-          style={{
-            paddingBottom: 'calc(1.75rem + env(safe-area-inset-bottom))',
-            paddingRight: 'max(1rem, env(safe-area-inset-right))',
-          }}
-        >
-          {surface === 'overview' && <OverviewSurface />}
-          {surface === 'tasks' && <TasksSurface />}
-          {surface === 'calendar' && <CalendarSurface />}
-          {surface === 'pomodoro' && <PomodoroSurface />}
-          {surface === 'memo' && <MemoSurface />}
-        </main>
+          <input
+            className="volume"
+            type="range"
+            aria-label={zh ? '音量' : 'Volume'}
+            min="0"
+            max="100"
+            value={music.volume}
+            style={{ backgroundSize: music.volume + '% 100%' }}
+            onChange={(e) => w.musicSetVolume(+e.target.value)}
+          />
+          <button
+            ref={mixer}
+            className="ambient"
+            title={zh ? '环境音' : 'Soundscapes'}
+            aria-pressed={w.ambientActiveCount > 0}
+            onClick={() => setPopup(popup === 'ambience' ? null : 'ambience')}
+          >
+            <AudioLines size={17} />
+            <span>{zh ? '环境音' : 'Soundscapes'}</span>
+            {w.ambientActiveCount || null}
+          </button>
+        </div>
       </div>
-
-      {/* Right Companion Drawer */}
-      <CompanionDrawer />
-    </div>
+      <MusicConsolePopup
+        open={!!popup}
+        onClose={() => setPopup(null)}
+        anchorRef={popup === 'ambience' ? mixer : anchor}
+        initialTab={popup ?? 'tracks'}
+      />
+    </footer>
   );
 }

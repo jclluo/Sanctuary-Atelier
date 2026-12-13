@@ -1,3 +1,5 @@
+import { DateField, PriorityField, ChoiceField, priorityLabel } from '../DeskFields';
+import { displayDate } from '@/lib/calendar';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
@@ -20,16 +22,8 @@ import { t } from '@/lib/i18n';
 type TaskFilter = 'all' | 'today' | 'overdue' | 'doing' | 'done';
 
 export function TasksSurface() {
-  const {
-    data,
-    addTask,
-    updateTask,
-    toggleTaskDone,
-    deleteTask,
-    reorderTask,
-    focusTaskNow,
-    setSurface,
-  } = useWorkbench();
+  const { data, addTask, updateTask, toggleTaskDone, deleteTask, reorderTask, focusTaskNow, setSurface } =
+    useWorkbench();
 
   const lang = data.settings.lang;
   const tk = dayKey();
@@ -121,7 +115,13 @@ export function TasksSurface() {
   };
 
   const priorityColor = (p: Priority) =>
-    p === 3 ? 'var(--accent-vermilion)' : p === 2 ? 'var(--accent-brass)' : p === 1 ? 'var(--accent-abyss)' : 'var(--ink-muted)';
+    p === 3
+      ? 'var(--accent-vermilion)'
+      : p === 2
+        ? 'var(--accent-brass)'
+        : p === 1
+          ? 'var(--accent-abyss)'
+          : 'var(--ink-muted)';
 
   const renderTaskRow = (task: Task, depth: number) => {
     const subs = childrenMap.get(task.id) ?? [];
@@ -129,11 +129,15 @@ export function TasksSurface() {
     const isCollapsed = Boolean(collapsedParents[task.id]);
     const isNotesOpen = Boolean(expandedNotes[task.id]);
     const overdue = Boolean(task.due && task.due < tk && task.status !== 'done');
-    const isToday = task.due === tk;
+
     const done = task.status === 'done';
 
     return (
-      <div key={task.id} className={depth > 0 ? 'ml-7 border-l pl-3' : ''} style={{ borderColor: 'var(--border-subtle)' }}>
+      <div
+        key={task.id}
+        className={depth > 0 ? 'ml-7 border-l pl-3' : ''}
+        style={{ borderColor: 'var(--border-subtle)' }}
+      >
         <div
           draggable
           onDragStart={() => setDraggedId(task.id)}
@@ -176,7 +180,11 @@ export function TasksSurface() {
               className="mt-0.5 rounded p-0.5 transition-colors hover:bg-[var(--bg-subtle)] cursor-pointer"
               style={{ color: 'var(--ink-muted)' }}
             >
-              {isCollapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              {isCollapsed ? (
+                <ChevronRight className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
             </button>
           ) : (
             <span className="w-4 shrink-0" />
@@ -228,25 +236,29 @@ export function TasksSurface() {
               )}
             </div>
 
-            <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px]" style={{ color: 'var(--ink-muted)' }}>
+            <div
+              className="mt-1 flex flex-wrap items-center gap-3 text-[11px]"
+              style={{ color: 'var(--ink-muted)' }}
+            >
               {task.priority > 0 && (
-                <span className="font-mono-num inline-flex items-center gap-1 font-semibold" style={{ color: priorityColor(task.priority) }}>
-                  <Flag className="h-3 w-3" /> P{task.priority}
+                <span
+                  className="font-mono-num inline-flex items-center gap-1 font-semibold"
+                  style={{ color: priorityColor(task.priority) }}
+                >
+                  <Flag className="h-3 w-3" />
+                  {priorityLabel(lang, task.priority)}
                 </span>
               )}
-              {task.due && (
+              {task.due && (overdue || task.due > tk) && (
                 <span
                   className="font-mono-num inline-flex items-center gap-1"
                   style={{
-                    color: overdue
-                      ? 'var(--accent-vermilion)'
-                      : isToday
-                        ? 'var(--accent-brass)'
-                        : 'var(--ink-muted)',
+                    color: overdue ? 'var(--accent-vermilion)' : 'var(--ink-muted)',
                   }}
                 >
                   <Calendar className="h-3 w-3" />
-                  {overdue ? `${t(lang, 'dueOverdue')} · ${task.due}` : isToday ? t(lang, 'dueToday') : task.due}
+                  {overdue && t(lang, 'dueOverdue') + ' · '}
+                  {displayDate(task.due, lang)}
                 </span>
               )}
               {task.notes && !isNotesOpen && (
@@ -260,48 +272,25 @@ export function TasksSurface() {
                 className="mt-3 space-y-2.5 rounded-xl border p-3 animate-fade-up"
                 style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
               >
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  <select
+                <div className="flex flex-wrap items-center gap-2">
+                  <ChoiceField
+                    label={lang === 'zh' ? '状态' : 'Status'}
+                    options={[
+                      ['todo', lang === 'zh' ? '待办' : 'To do'],
+                      ['doing', t(lang, 'filterDoing')],
+                      ['done', t(lang, 'filterDone')],
+                    ]}
                     value={task.status}
-                    onChange={(e) => updateTask(task.id, { status: e.target.value as Task['status'] })}
-                    className="rounded-lg border px-2.5 py-1.5 text-xs outline-none focus:border-[var(--accent-brass)]"
-                    style={{
-                      background: 'var(--bg-elevated)',
-                      borderColor: 'var(--border-default)',
-                      color: 'var(--ink-primary)',
-                    }}
-                  >
-                    <option value="todo">{lang === 'zh' ? '待办' : 'To Do'}</option>
-                    <option value="doing">{t(lang, 'filterDoing')}</option>
-                    <option value="done">{t(lang, 'filterDone')}</option>
-                  </select>
-
-                  <select
+                    onChange={(status) => updateTask(task.id, { status: status as Task['status'] })}
+                  />
+                  <PriorityField
                     value={task.priority}
-                    onChange={(e) => updateTask(task.id, { priority: Number(e.target.value) as Priority })}
-                    className="rounded-lg border px-2.5 py-1.5 text-xs outline-none focus:border-[var(--accent-brass)]"
-                    style={{
-                      background: 'var(--bg-elevated)',
-                      borderColor: 'var(--border-default)',
-                      color: 'var(--ink-primary)',
-                    }}
-                  >
-                    <option value={0}>{t(lang, 'priorityNone')}</option>
-                    <option value={1}>P1 · {t(lang, 'priorityLow')}</option>
-                    <option value={2}>P2 · {t(lang, 'priorityMed')}</option>
-                    <option value={3}>P3 · {t(lang, 'priorityHigh')}</option>
-                  </select>
-
-                  <input
-                    type="date"
+                    onChange={(priority) => updateTask(task.id, { priority })}
+                  />
+                  <DateField
+                    label={lang === 'zh' ? '截止日期' : 'Due by'}
                     value={task.due}
-                    onChange={(e) => updateTask(task.id, { due: e.target.value })}
-                    className="rounded-lg border px-2.5 py-1.5 font-mono-num text-xs outline-none focus:border-[var(--accent-brass)]"
-                    style={{
-                      background: 'var(--bg-elevated)',
-                      borderColor: 'var(--border-default)',
-                      color: 'var(--ink-primary)',
-                    }}
+                    onChange={(due) => updateTask(task.id, { due })}
                   />
                 </div>
                 <textarea
@@ -386,22 +375,31 @@ export function TasksSurface() {
         {/* Nested children */}
         {!isCollapsed && subs.length > 0 && (
           <div className="mt-2 space-y-2">
-            {subs.filter((s) => matchesFilter(s) || !search.trim()).map((sub) => renderTaskRow(sub, depth + 1))}
+            {subs
+              .filter((s) => matchesFilter(s) || !search.trim())
+              .map((sub) => renderTaskRow(sub, depth + 1))}
           </div>
         )}
       </div>
     );
   };
 
+  const open = data.tasks.filter((task) => !['done', 'archived'].includes(task.status));
+  const dueCount = open.filter((task) => task.due === tk).length;
   return (
     <div className="mx-auto max-w-4xl space-y-5 pb-10 animate-fade-up">
-      <div className="flex flex-wrap items-end justify-between gap-3 border-b pb-4" style={{ borderColor: 'var(--border-subtle)' }}>
+      <div
+        className="flex flex-wrap items-end justify-between gap-3 border-b pb-4"
+        style={{ borderColor: 'var(--border-subtle)' }}
+      >
         <div>
           <h1 className="font-display text-3xl sm:text-4xl" style={{ color: 'var(--ink-primary)' }}>
             {t(lang, 'tasksHeading')}
           </h1>
           <p className="mt-1 text-sm" style={{ color: 'var(--ink-secondary)' }}>
-            {t(lang, 'tasksSub')}
+            {lang === 'zh'
+              ? open.length + ' 项待办 · ' + dueCount + ' 项今天到期'
+              : open.length + ' open · ' + dueCount + ' due today'}
           </p>
         </div>
         <span
@@ -437,33 +435,8 @@ export function TasksSurface() {
           />
         </div>
 
-        <input
-          type="date"
-          value={newDue}
-          onChange={(e) => setNewDue(e.target.value)}
-          className="rounded-xl border px-2.5 py-1.5 font-mono-num text-xs outline-none focus:border-[var(--accent-brass)]"
-          style={{
-            background: 'var(--bg-surface)',
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--ink-secondary)',
-          }}
-        />
-
-        <select
-          value={newPriority}
-          onChange={(e) => setNewPriority(Number(e.target.value) as Priority)}
-          className="rounded-xl border px-2.5 py-1.5 text-xs outline-none focus:border-[var(--accent-brass)]"
-          style={{
-            background: 'var(--bg-surface)',
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--ink-secondary)',
-          }}
-        >
-          <option value={0}>P0</option>
-          <option value={1}>P1 · {t(lang, 'priorityLow')}</option>
-          <option value={2}>P2 · {t(lang, 'priorityMed')}</option>
-          <option value={3}>P3 · {t(lang, 'priorityHigh')}</option>
-        </select>
+        <DateField label={lang === 'zh' ? '截止日期' : 'Due by'} value={newDue} onChange={setNewDue} />
+        <PriorityField value={newPriority} onChange={setNewPriority} />
 
         <button
           onClick={handleCreate}
@@ -501,7 +474,10 @@ export function TasksSurface() {
         </div>
 
         <div className="flex items-center gap-3">
-          <label className="flex cursor-pointer items-center gap-1.5 text-xs" style={{ color: 'var(--ink-muted)' }}>
+          <label
+            className="flex cursor-pointer items-center gap-1.5 text-xs"
+            style={{ color: 'var(--ink-muted)' }}
+          >
             <input
               type="checkbox"
               checked={hideDone}

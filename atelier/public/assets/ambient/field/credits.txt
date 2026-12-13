@@ -1,0 +1,55 @@
+ATELIER NOCTURNE    /    SOUND CREDITS
+Atelier Sessions & Field Recordings
+
+Atelier Sessions
+Eight new instrumental compositions, arranged and mixed for Atelier Nocturne.
+Acoustic one-shot samples from Versilian Studios Chamber Orchestra 2, Community
+Edition, by Sam Gossner and contributors (CC0 1.0).
+https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Field Recordings
+Atelier edits use the audio files distributed by Blanket. Credits for its loop
+edits are included below. All six mixes have new edits, filtering, dynamics,
+loop crossfades and level adjustments. The credits apply to the recordings
+indicated, independently of the software.
+https://github.com/rafaelmardojai/blanket/blob/0555c2f8df2c3e250279703e79cecf9c349fd7db/SOUNDS_LICENSING.md
+
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+Please retain these credits and the license link when sharing these mixes.
+
+Rain on Glass
+  "rain ambience" by alex36917, edited for Blanket by Porrumentzio.
+  https://freesound.org/people/alex36917/sounds/524605/
+
+Distant Thunder
+  "Infinite Storm.wav" by digifishmusic and "rain ambience" by alex36917.
+  Both edited for Blanket by Porrumentzio. Storm excerpts have been retimed,
+  layered with filtered rain and mixed at different distances.
+  https://freesound.org/people/digifishmusic/sounds/41739/
+  https://freesound.org/people/alex36917/sounds/524605/
+
+Ocean Waves
+  "oceanwavescrushing.wav" by Luftrum, edited for Blanket by Porrumentzio.
+  https://freesound.org/people/Luftrum/sounds/48412/
+
+Other field sources
+CC0 1.0    https://creativecommons.org/publicdomain/zero/1.0/
+
+Forest Breeze
+  Birdsong by kvgarlic and wind by felix.blume, edited for Blanket by
+  Porrumentzio. Stream by gluckose. All three sources are CC0.
+  https://freesound.org/people/kvgarlic/sounds/156826/
+  https://freesound.org/people/felix.blume/sounds/217506/
+  https://freesound.org/people/gluckose/sounds/333987/
+
+Fireplace
+  "Fireplace" by ezwa (public domain), layered at varying speeds.
+  https://soundbible.com/1543-Fireplace.html
+
+Night Garden
+  "Crickets Chirping At Night" by Lisa Redfern (public domain), layered with
+  wind by felix.blume (CC0), edited for Blanket by Porrumentzio.
+  https://soundbible.com/2083-Crickets-Chirping-At-Night.html
+  https://freesound.org/people/felix.blume/sounds/217506/

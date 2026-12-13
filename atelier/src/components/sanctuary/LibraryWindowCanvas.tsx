@@ -1,3 +1,4 @@
+import type { Light } from './LibraryLight';
 import { useEffect, useRef } from 'react';
 
 export interface LibraryWindowCanvasProps {
@@ -10,6 +11,7 @@ export interface LibraryWindowCanvasProps {
   /** Height in stage coordinates */
   height?: number;
   speed?: number;
+  light: Light;
 }
 
 interface CloudSpec {
@@ -33,7 +35,7 @@ interface BirdSpec {
 }
 
 /**
- * Animated sunlit 11 AM morning sky & drifting clouds behind Library C's arched French windows.
+ * Local daylight, sunset and moonlit sky & drifting clouds behind Library C's arched French windows.
  * Rendered at 2.5x supersampling so curves and clouds remain crisp on HiDPI displays.
  */
 export function LibraryWindowCanvas({
@@ -42,6 +44,7 @@ export function LibraryWindowCanvas({
   width = 264,
   height = 252,
   speed = 1,
+  light,
 }: LibraryWindowCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -136,7 +139,8 @@ export function LibraryWindowCanvas({
     let last = performance.now();
 
     const draw = (now: number) => {
-      rafId = requestAnimationFrame(draw);
+      if (!reducedMotion || document.hidden) rafId = requestAnimationFrame(draw);
+      if (!reducedMotion && now - last < 24) return;
       if (document.hidden) {
         last = now;
         return;
@@ -145,32 +149,48 @@ export function LibraryWindowCanvas({
       last = now;
       if (!reducedMotion) simT += dt;
 
-      // 1) Crisp 11 AM Mediterranean cerulean-to-warm-horizon sky gradient
       const skyGrd = ctx.createLinearGradient(0, 0, 0, height);
-      skyGrd.addColorStop(0.0, '#6bb8ec');
-      skyGrd.addColorStop(0.32, '#8ed0f7');
-      skyGrd.addColorStop(0.68, '#cbeaff');
-      skyGrd.addColorStop(1.0, '#f3f6ec');
+      const night = light === 'night';
+      const palette = night
+        ? ['#09163b', '#183363', '#526996', '#8998ad']
+        : light === 'golden'
+          ? ['#85739b', '#dd8d80', '#ffb875', '#ffeabd']
+          : ['#6bb8ec', '#8ed0f7', '#cbeaff', '#f3f6ec'];
+      palette.forEach((color, i) => skyGrd.addColorStop(i / 3, color));
       ctx.fillStyle = skyGrd;
       ctx.fillRect(0, 0, width, height);
 
-      // 2) Warm golden upper-right morning sun radiance
-      const sunPulse = 0.92 + Math.sin(simT * 0.45) * 0.08;
-      const sunGrd = ctx.createRadialGradient(
-        width * 0.78,
-        height * 0.14,
-        6,
-        width * 0.78,
-        height * 0.14,
-        width * 0.72,
-      );
-      sunGrd.addColorStop(0.0, `rgba(255, 250, 224, ${(0.58 * sunPulse).toFixed(3)})`);
-      sunGrd.addColorStop(0.42, `rgba(255, 241, 198, ${(0.22 * sunPulse).toFixed(3)})`);
-      sunGrd.addColorStop(1.0, 'rgba(255, 240, 196, 0)');
-      ctx.fillStyle = sunGrd;
-      ctx.fillRect(0, 0, width, height);
-
-      // 3) Soft drifting sunlit morning clouds
+      if (night) {
+        for (let i = 0; i < 52; i++) {
+          ctx.fillStyle = 'rgba(223,242,255,' + (0.58 + 0.24 * Math.sin(i + simT)) + ')';
+          ctx.fillRect((i * 97) % width, (i * i * 13) % 210, i % 4 ? 0.8 : 1.55, 1.1);
+        }
+        ctx.save();
+        ctx.shadowColor = '#b7e1ff';
+        ctx.shadowBlur = 32;
+        ctx.fillStyle = '#fffde6';
+        ctx.beginPath();
+        ctx.arc(111, 153, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else {
+        const sunPulse = 0.91 + Math.sin(simT * 0.45) * 0.28 + 0.11 * Math.cos(simT * 0.71);
+        const sunGrd = ctx.createRadialGradient(
+          width * (light === 'golden' ? 0.42 : 0.78),
+          height * (light === 'golden' ? 0.73 : 0.14),
+          6,
+          width * (light === 'golden' ? 0.42 : 0.78),
+          height * (light === 'golden' ? 0.73 : 0.14),
+          width * 0.72,
+        );
+        sunGrd.addColorStop(0.0, `rgba(255, 250, 224, ${(0.58 * sunPulse).toFixed(3)})`);
+        sunGrd.addColorStop(0.42, `rgba(255, 241, 198, ${(0.22 * sunPulse).toFixed(3)})`);
+        sunGrd.addColorStop(1.0, 'rgba(255, 240, 196, 0)');
+        ctx.fillStyle = sunGrd;
+        ctx.fillRect(0, 0, width, height);
+      }
+      ctx.save();
+      ctx.globalAlpha = night ? 0.12 : 1;
       for (const c of clouds) {
         if (!reducedMotion) {
           c.x += c.vx * dt;
@@ -197,8 +217,8 @@ export function LibraryWindowCanvas({
         }
       }
 
-      // 4) Occasional distant courtyard birds gliding across the upper blue sky
-      if (!reducedMotion) {
+      ctx.restore();
+      if (!night && !reducedMotion) {
         if (nextBirdCooldown > 0) {
           nextBirdCooldown -= dt;
         } else {
@@ -237,7 +257,7 @@ export function LibraryWindowCanvas({
 
     rafId = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(rafId);
-  }, [width, height, speed]);
+  }, [width, height, speed, light]);
 
   return (
     <canvas

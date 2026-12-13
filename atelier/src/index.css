@@ -16,27 +16,6 @@
   font-display: swap;
   src: url('/assets/fonts/imfell-italic.woff2') format('woff2');
 }
-@font-face {
-  font-family: 'Fraktur';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('/assets/fonts/fraktur-normal.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'PS2P';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('/assets/fonts/ps2p-normal.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'VT323';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('/assets/fonts/vt323-normal.woff2') format('woff2');
-}
 
 /* ==========================================================================
    ATELIER DESIGN SYSTEM — FOUR MUSEUM-GRADE ROOM THEMES
@@ -123,7 +102,7 @@
   --portrait-scrim-mid: rgba(17, 16, 19, 0.32);
   --portrait-scrim-top: rgba(10, 9, 11, 0.2);
 
-  --font-display: 'IMFell', 'Songti SC', 'STSong', 'KaiTi', Georgia, serif;
+  --font-display: 'IMFell', 'Songti SC', 'STSong', 'Noto Serif SC', 'Source Han Serif SC', 'SimSun', 'KaiTi', Georgia, serif;
   --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: ui-monospace, 'Cascadia Code', 'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace;
 
@@ -791,6 +770,8 @@ input[type='range'].atelier-range::-moz-range-thumb {
       var(--border-subtle) 31px,
       var(--border-subtle) 32px
     );
+  background-position: 0 0, 0 1rem;
+  padding-top: 1rem;
   background-attachment: local;
   line-height: 32px;
 }
@@ -810,4 +791,70 @@ input[type='range'].atelier-range::-moz-range-thumb {
 }
 .seg7.lcd .off {
   fill: rgba(243, 226, 184, 0.08);
+}
+
+/* Smooth cross-companion asset-loading threshold veil */
+.scene-loading-veil {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  opacity: 0;
+  backdrop-filter: blur(0px);
+  transition:
+    opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    backdrop-filter 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.scene-loading-veil[data-active='true'] {
+  opacity: 1;
+  backdrop-filter: blur(10px);
+}
+.scene-loading-veil[data-target='claude'] {
+  background:
+    radial-gradient(ellipse 68% 60% at 50% 44%, rgba(238, 185, 86, 0.22), rgba(24, 16, 10, 0.62) 72%, rgba(10, 8, 10, 0.82) 100%);
+}
+.scene-loading-veil[data-target='whale'] {
+  background:
+    radial-gradient(ellipse 68% 60% at 50% 44%, rgba(84, 200, 236, 0.22), rgba(8, 22, 38, 0.64) 72%, rgba(4, 10, 18, 0.84) 100%);
+}
+.scene-loading-veil::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 64px;
+  height: 2px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+.scene-loading-veil[data-loading='true']::after {
+  opacity: 0.9;
+  animation: sceneVeilPulse 1.1s ease-in-out infinite;
+}
+.scene-loading-veil[data-target='claude']::after {
+  background: linear-gradient(90deg, transparent, #f6cf78, transparent);
+}
+.scene-loading-veil[data-target='whale']::after {
+  background: linear-gradient(90deg, transparent, #7ee2ff, transparent);
+}
+@keyframes sceneVeilPulse {
+  0%, 100% {
+    opacity: 0.35;
+    transform: translate(-50%, -50%) scaleX(0.65);
+  }
+  50% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) scaleX(1.35);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scene-loading-veil {
+    transition: none;
+    backdrop-filter: none;
+  }
+  .scene-loading-veil[data-loading='true']::after {
+    animation: none;
+  }
 }

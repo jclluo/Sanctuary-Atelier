@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { MonthGrid } from '../MonthGrid';
+import { byTime, clock24, displayDate, eventColors } from '@/lib/calendar';
+import { t } from '@/lib/i18n';
 import {
   Check,
-  ChevronLeft,
+  CalendarDays,
   ChevronRight,
   FlipHorizontal2,
   Pause,
@@ -9,7 +12,7 @@ import {
   Power,
   RotateCcw,
 } from 'lucide-react';
-import type { CalEvent, EventColor, Lang, PomodoroState, Task } from '@/types';
+import type { CalEvent, Lang, PomodoroState, Task } from '@/types';
 
 export interface TideMirrorWidgetProps {
   lang: Lang;
@@ -17,7 +20,7 @@ export interface TideMirrorWidgetProps {
   clockNow: Date;
   pomo: PomodoroState;
   remainingMs: number;
-  timeText: string;
+
   phaseShort: string;
   totalRounds: number;
   openTasks: Task[];
@@ -36,41 +39,13 @@ export interface TideMirrorWidgetProps {
 
 type MirrorFace = 'calendar' | 'focus';
 
-const EVENT_DOT_COLOR: Record<EventColor, string> = {
-  brass: '#f0b15a',
-  vermilion: '#f27c68',
-  sage: '#52ccb8',
-  abyss: '#54c8ec',
-};
-
-const WEEKDAYS_ZH = ['一', '二', '三', '四', '五', '六', '日'];
-const WEEKDAYS_EN = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-function pad2(n: number) {
-  return String(n).padStart(2, '0');
-}
-
-function formatKey(y: number, m0: number, d: number) {
-  return `${y}-${pad2(m0 + 1)}-${pad2(d)}`;
-}
-
-function parseKey(key: string): [number, number, number] {
-  const [y, m, d] = key.split('-').map(Number);
-  if (!y || !m || !d) {
-    const now = new Date();
-    return [now.getFullYear(), now.getMonth(), now.getDate()];
-  }
-  return [y, m - 1, d];
-}
-
 export function TideMirrorWidget({
   lang,
   todayKey,
   clockNow,
   pomo,
   remainingMs,
-  timeText,
+
   phaseShort,
   totalRounds,
   openTasks,
@@ -97,62 +72,38 @@ export function TideMirrorWidget({
     return () => window.clearTimeout(id);
   }, [wakePulse]);
 
-  const [initY, initM] = parseKey(todayKey);
-  const [viewYear, setViewYear] = useState(initY);
-  const [viewMonth, setViewMonth] = useState(initM);
-  const [selectedDay, setSelectedDay] = useState(todayKey);
-
-  // Build Monday-first month grid cells
-  const calendarCells = useMemo(() => {
-    const first = new Date(viewYear, viewMonth, 1);
-    const startOffset = (first.getDay() + 6) % 7; // 0 = Mon .. 6 = Sun
-    const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
-    const cells: Array<{ day: number; key: string } | null> = [];
-    for (let i = 0; i < startOffset; i++) cells.push(null);
-    for (let d = 1; d <= daysInMonth; d++) {
-      cells.push({ day: d, key: formatKey(viewYear, viewMonth, d) });
-    }
-    return cells;
-  }, [viewYear, viewMonth]);
-
-  const eventsByDate = useMemo(() => {
-    const map = new Map<string, CalEvent[]>();
-    for (const ev of events) {
-      const list = map.get(ev.date);
-      if (list) list.push(ev);
-      else map.set(ev.date, [ev]);
-    }
-    for (const list of map.values()) {
-      list.sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
-    }
-    return map;
-  }, [events]);
-
-  const selectedEvents = eventsByDate.get(selectedDay) ?? [];
-
-  const stepMonth = (delta: number) => {
-    const dt = new Date(viewYear, viewMonth + delta, 1);
-    setViewYear(dt.getFullYear());
-    setViewMonth(dt.getMonth());
-  };
-
-  const jumpToday = () => {
-    const [y, m] = parseKey(todayKey);
-    setViewYear(y);
-    setViewMonth(m);
-    setSelectedDay(todayKey);
-  };
-
+  const [chosen, setChosen] = useState('');
+  const selectedDay = chosen || todayKey;
+  const [monthOpen, setMonthOpen] = useState(false);
+  const dateButton = useRef<HTMLButtonElement>(null);
+  const flipCalendar = useRef<HTMLButtonElement>(null);
+  const flipFocus = useRef<HTMLButtonElement>(null);
+  const wakeButton = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!restoreFocus.current) return;
+    restoreFocus.current = false;
+    const target = !awake ? wakeButton : face === 'calendar' ? flipCalendar : flipFocus;
+    target.current?.focus({ preventScroll: true });
+  }, [face, awake]);
+  const marked = useMemo(() => new Set(events.map((ev) => ev.date)), [events]);
+  const selectedEvents = useMemo(
+    () => events.filter((e) => e.date === selectedDay).sort(byTime),
+    [events, selectedDay],
+  );
   const handleWake = () => {
+    restoreFocus.current = true;
     setAwake(true);
     setWakePulse(true);
   };
 
   const handleSleep = () => {
+    restoreFocus.current = true;
     setAwake(false);
   };
 
   const handleFlip = () => {
+    restoreFocus.current = true;
     setFace((f) => (f === 'calendar' ? 'focus' : 'calendar'));
   };
 
@@ -165,24 +116,8 @@ export function TideMirrorWidget({
   const isRunning = pomo.status === 'running';
   const isBreak = pomo.phase !== 'focus';
 
-  const clockHM = `${pad2(clockNow.getHours())}:${pad2(clockNow.getMinutes())}`;
-  const weekdayLabel = lang === 'zh'
-    ? `周${['日', '一', '二', '三', '四', '五', '六'][clockNow.getDay()]}`
-    : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][clockNow.getDay()];
-  const shortDateLabel = lang === 'zh'
-    ? `${clockNow.getMonth() + 1}月${clockNow.getDate()}日 · ${weekdayLabel}`
-    : `${MONTHS_EN[clockNow.getMonth()]} ${clockNow.getDate()} · ${weekdayLabel}`;
-
-  const selectedHeaderLabel =
-    selectedDay === todayKey
-      ? lang === 'zh'
-        ? '今日潮汐日程'
-        : "Today's Tide"
-      : (() => {
-          const [, m, d] = parseKey(selectedDay);
-          return lang === 'zh' ? `${m + 1}月${d}日 日程` : `${MONTHS_EN[m]} ${d} Agenda`;
-        })();
-
+  const clockHM = clock24(clockNow);
+  const shortDateLabel = displayDate(clockNow, lang, 'agenda');
   const priorityDot = (p: number) =>
     p >= 3 ? '#f27c68' : p === 2 ? '#f0a84c' : p === 1 ? '#54c8ec' : '#52ccb8';
 
@@ -205,7 +140,7 @@ export function TideMirrorWidget({
 
   return (
     <div
-      className="absolute z-[15] select-none"
+      className="tide-mirror absolute z-[23] select-none"
       style={{
         left: 842,
         top: 56,
@@ -219,14 +154,14 @@ export function TideMirrorWidget({
         aria-hidden="true"
         className="pointer-events-none absolute -inset-[2px] rounded-[14px]"
         style={{
-          boxShadow:
-            'inset 1px 1px 3px rgba(0, 0, 0, 0.65), 1px 1px 0 rgba(165, 224, 248, 0.10)',
+          boxShadow: 'inset 1px 1px 3px rgba(0, 0, 0, 0.65), 1px 1px 0 rgba(165, 224, 248, 0.10)',
         }}
       />
 
       {!awake ? (
         /* ================= DORMANT SMOKED WALL MIRROR (TAP TO WAKE) ================= */
         <button
+          ref={wakeButton}
           type="button"
           onClick={handleWake}
           aria-label={lang === 'zh' ? '启动潮汐魔镜' : 'Wake Tide Mirror'}
@@ -239,7 +174,7 @@ export function TideMirrorWidget({
               'inset 0 2px 8px rgba(1, 5, 11, 0.72), inset 2px 0 6px rgba(2, 8, 16, 0.55), inset 0 -1px 0 rgba(180, 232, 255, 0.14)',
             backdropFilter: 'blur(7px) saturate(118%)',
             WebkitBackdropFilter: 'blur(7px) saturate(118%)',
-            opacity: whaleStanding ? 0.88 : 0.96,
+            opacity: 0.96,
           }}
         >
           {/* Ambient diagonal mirror reflection glass sheen */}
@@ -270,13 +205,6 @@ export function TideMirrorWidget({
               {clockHM}
             </div>
             <div className="text-[10px] tracking-wide text-[#9cc4dc]/75">{shortDateLabel}</div>
-
-            {isRunning && (
-              <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-[#54c8ec]/35 bg-[#091c2e]/75 px-2.5 py-0.5 font-mono text-[10px] text-[#9ee6ff]">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#54c8ec]" />
-                <span>{timeText}</span>
-              </div>
-            )}
           </div>
 
           {/* Bottom tap-to-wake prompt */}
@@ -296,7 +224,9 @@ export function TideMirrorWidget({
           style={{
             transformStyle: 'preserve-3d',
             transform: face === 'focus' ? 'rotateY(180deg)' : 'rotateY(0deg)',
-            transition: 'transform 620ms cubic-bezier(0.22, 1, 0.36, 1)',
+            transition: matchMedia('(prefers-reduced-motion: reduce)').matches
+              ? 'none'
+              : 'transform 420ms cubic-bezier(.22,1,.36,1)',
           }}
         >
           {/* Wake-up scanline shimmer overlay */}
@@ -308,8 +238,7 @@ export function TideMirrorWidget({
               <div
                 className="h-14 w-full"
                 style={{
-                  background:
-                    'linear-gradient(180deg, transparent, rgba(126, 224, 255, 0.34), transparent)',
+                  background: 'linear-gradient(180deg, transparent, rgba(126, 224, 255, 0.34), transparent)',
                   animation: 'mirrorWake 650ms ease-out forwards',
                 }}
               />
@@ -318,6 +247,8 @@ export function TideMirrorWidget({
 
           {/* -------------------- SIDE A (0deg): CALENDAR + AGENDA -------------------- */}
           <section
+            data-face="calendar"
+            inert={face !== 'calendar'}
             className={`flex flex-col p-2.5 text-[#e6f4ff] ${
               face === 'calendar' ? 'pointer-events-auto' : 'pointer-events-none'
             }`}
@@ -331,8 +262,7 @@ export function TideMirrorWidget({
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 top-0 h-16"
               style={{
-                background:
-                  'linear-gradient(160deg, rgba(165, 232, 255, 0.08) 0%, transparent 65%)',
+                background: 'linear-gradient(160deg, rgba(165, 232, 255, 0.08) 0%, transparent 65%)',
               }}
             />
 
@@ -346,13 +276,14 @@ export function TideMirrorWidget({
               </div>
               <div className="flex items-center gap-1">
                 <button
+                  ref={flipCalendar}
                   type="button"
                   onClick={handleFlip}
                   title={lang === 'zh' ? '翻转镜面：番茄钟与待办' : 'Flip mirror: Focus & Todo'}
                   className="flex cursor-pointer items-center gap-1 rounded-md border border-[#54c8ec]/35 bg-[#54c8ec]/15 px-1.5 py-0.5 text-[9px] font-semibold text-[#c8f2ff] transition-all hover:border-[#7cdcf8]/75 hover:bg-[#54c8ec]/25"
                 >
                   <FlipHorizontal2 className="h-2.5 w-2.5" />
-                  <span>{isRunning ? timeText : lang === 'zh' ? '闹钟·待办' : 'Focus'}</span>
+                  <span>{lang === 'zh' ? '专注' : 'Focus'}</span>
                 </button>
                 <button
                   type="button"
@@ -365,125 +296,54 @@ export function TideMirrorWidget({
               </div>
             </div>
 
-            {/* Month switcher */}
-            <div className="relative z-10 mt-1.5 flex items-center justify-between">
-              <button
-                type="button"
-                onClick={jumpToday}
-                title={lang === 'zh' ? '回到今天' : 'Jump to today'}
-                className="cursor-pointer text-[10.5px] font-semibold tracking-tight text-[#eef7ff] hover:text-[#7edcf8]"
+            <button
+              type="button"
+              ref={dateButton}
+              aria-expanded={monthOpen}
+              className="mirror-date"
+              onClick={() => setMonthOpen(!monthOpen)}
+            >
+              <CalendarDays size={14} />
+              {monthOpen
+                ? lang === 'zh'
+                  ? '日程'
+                  : 'Agenda'
+                : displayDate(selectedDay, lang, 'agenda')}{' '}
+              <ChevronRight size={12} />
+            </button>
+            {monthOpen ? (
+              <MonthGrid
+                lang={lang}
+                value={selectedDay}
+                marked={marked}
+                onPick={(value) => {
+                  setChosen(value);
+                  setMonthOpen(false);
+                  dateButton.current?.focus();
+                }}
+              />
+            ) : (
+              <div
+                className="mirror-agenda tide-mirror-scroll"
+                style={{ maxHeight: whaleStanding ? 198 : undefined }}
               >
-                {lang === 'zh'
-                  ? `${viewYear}年 ${viewMonth + 1}月`
-                  : `${MONTHS_EN[viewMonth]} ${viewYear}`}
-              </button>
-              <div className="flex items-center gap-0.5">
-                <button
-                  type="button"
-                  onClick={() => stepMonth(-1)}
-                  className="cursor-pointer rounded p-0.5 text-[#96c0d8] hover:bg-white/10 hover:text-white"
-                  aria-label="Previous month"
-                >
-                  <ChevronLeft className="h-3 w-3" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => stepMonth(1)}
-                  className="cursor-pointer rounded p-0.5 text-[#96c0d8] hover:bg-white/10 hover:text-white"
-                  aria-label="Next month"
-                >
-                  <ChevronRight className="h-3 w-3" />
-                </button>
-              </div>
-            </div>
-
-            {/* Weekday headers */}
-            <div className="relative z-10 mt-1 grid grid-cols-7 text-center text-[8px] font-medium text-[#7ea8c4]">
-              {(lang === 'zh' ? WEEKDAYS_ZH : WEEKDAYS_EN).map((w, i) => (
-                <span key={i}>{w}</span>
-              ))}
-            </div>
-
-            {/* Day grid */}
-            <div className="relative z-10 mt-0.5 grid grid-cols-7 gap-y-[1px] text-center">
-              {calendarCells.map((cell, idx) => {
-                if (!cell) return <span key={`empty-${idx}`} className="h-[19px]" />;
-                const isToday = cell.key === todayKey;
-                const isSelected = cell.key === selectedDay;
-                const hasEvents = (eventsByDate.get(cell.key)?.length ?? 0) > 0;
-                return (
-                  <button
-                    key={cell.key}
-                    type="button"
-                    onClick={() => setSelectedDay(cell.key)}
-                    className="relative flex h-[19px] cursor-pointer flex-col items-center justify-center rounded-full font-mono text-[8.5px] transition-colors"
-                    style={{
-                      background: isToday
-                        ? '#54c8ec'
-                        : isSelected
-                          ? 'rgba(84, 200, 236, 0.24)'
-                          : 'transparent',
-                      color: isToday ? '#04121d' : isSelected ? '#eef9ff' : '#c6dfef',
-                      fontWeight: isToday || isSelected ? 700 : 400,
-                      boxShadow:
-                        isSelected && !isToday
-                          ? 'inset 0 0 0 1px rgba(120, 218, 250, 0.65)'
-                          : undefined,
-                    }}
-                  >
-                    <span className="leading-none">{cell.day}</span>
-                    {hasEvents && (
-                      <span
-                        className="absolute bottom-[1px] h-[2.5px] w-[2.5px] rounded-full"
-                        style={{ background: isToday ? '#04121d' : '#f0a84c' }}
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Agenda list for selected date */}
-            <div className="relative z-10 mt-1.5 flex min-h-0 flex-1 flex-col border-t border-[#7ecce8]/20 pt-1.5">
-              <div className="mb-1 flex items-center justify-between text-[9px]">
-                <span className="font-semibold text-[#8ed8f4]">{selectedHeaderLabel}</span>
-                {selectedEvents.length > 0 && (
-                  <span className="font-mono text-[8px] text-[#8eb2ca]">
-                    {selectedEvents.length}
-                  </span>
-                )}
-              </div>
-
-              <div className="tide-mirror-scroll flex-1 space-y-1 overflow-y-auto pr-0.5">
                 {selectedEvents.length === 0 ? (
-                  <div className="flex h-full items-center justify-center text-[9.5px] italic text-[#7fa4be]/80">
-                    {lang === 'zh' ? '潮汐平静 · 暂无日程' : 'Calm tide · Clear day'}
-                  </div>
+                  <p>{t(lang, 'noEventsDay')}</p>
                 ) : (
                   selectedEvents.map((ev) => (
-                    <div
-                      key={ev.id}
-                      className="flex items-center gap-1.5 rounded-md bg-white/[0.04] px-1.5 py-1 text-[9.5px]"
-                    >
-                      <span
-                        className="h-1.5 w-1.5 shrink-0 rounded-full"
-                        style={{ background: EVENT_DOT_COLOR[ev.color] ?? '#54c8ec' }}
-                      />
-                      {ev.time && (
-                        <span className="shrink-0 font-mono text-[8.5px] text-[#98cce5]">
-                          {ev.time}
-                        </span>
-                      )}
-                      <span className="truncate text-[#e6f3fc]">{ev.title}</span>
+                    <div key={ev.id} style={{ borderColor: eventColors[ev.color] }}>
+                      <time>{ev.allDay ? t(lang, 'allDay') : ev.time}</time>
+                      <span>{ev.title}</span>
                     </div>
                   ))
                 )}
               </div>
-
+            )}
+            <div className="mt-auto">
               <button
                 type="button"
                 onClick={onOpenCalendar}
-                className="mt-1 flex w-full cursor-pointer items-center justify-end gap-0.5 text-[8.5px] font-medium text-[#82d2f0] hover:text-[#ccf2ff]"
+                className="mt-1 flex w-full cursor-pointer items-center justify-end gap-0.5 text-[11px] font-medium text-[#82d2f0] hover:text-[#ccf2ff]"
               >
                 <span>{lang === 'zh' ? '打开完整日历' : 'Open Calendar'}</span>
                 <ChevronRight className="h-2.5 w-2.5" />
@@ -493,6 +353,8 @@ export function TideMirrorWidget({
 
           {/* -------------------- SIDE B (180deg): POMODORO + TODO -------------------- */}
           <section
+            data-face="focus"
+            inert={face !== 'focus'}
             className={`flex flex-col p-2.5 text-[#eef6ff] ${
               face === 'focus' ? 'pointer-events-auto' : 'pointer-events-none'
             }`}
@@ -509,8 +371,7 @@ export function TideMirrorWidget({
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 top-0 h-16"
               style={{
-                background:
-                  'linear-gradient(160deg, rgba(245, 188, 102, 0.09) 0%, transparent 65%)',
+                background: 'linear-gradient(160deg, rgba(245, 188, 102, 0.09) 0%, transparent 65%)',
               }}
             />
 
@@ -524,6 +385,7 @@ export function TideMirrorWidget({
               </div>
               <div className="flex items-center gap-1">
                 <button
+                  ref={flipFocus}
                   type="button"
                   onClick={handleFlip}
                   title={lang === 'zh' ? '翻转镜面：潮汐日历' : 'Flip mirror: Tide Calendar'}
@@ -578,9 +440,7 @@ export function TideMirrorWidget({
                     }}
                   />
                 </svg>
-                <span className="absolute font-mono text-[10.5px] font-bold tracking-tight text-[#f0f8ff]">
-                  {timeText}
-                </span>
+                <span className="absolute text-[9px]">{lang === 'zh' ? '放大' : 'Zen'}</span>
               </button>
 
               <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -625,13 +485,7 @@ export function TideMirrorWidget({
                   >
                     {isRunning ? <Pause className="h-2.5 w-2.5" /> : <Play className="h-2.5 w-2.5" />}
                     <span>
-                      {isRunning
-                        ? lang === 'zh'
-                          ? '暂停'
-                          : 'Pause'
-                        : lang === 'zh'
-                          ? '开始'
-                          : 'Start'}
+                      {isRunning ? (lang === 'zh' ? '暂停' : 'Pause') : lang === 'zh' ? '开始' : 'Start'}
                     </span>
                   </button>
                   <button
@@ -685,9 +539,7 @@ export function TideMirrorWidget({
                       <span className="mt-[2px] flex h-3 w-3 shrink-0 items-center justify-center rounded-[3px] border border-[#9ec5dc]/55 bg-black/25 transition-colors group-hover:border-[#54c8ec]">
                         {task.status === 'done' && <Check className="h-2 w-2 text-[#54c8ec]" />}
                       </span>
-                      <span className="line-clamp-2 flex-1 leading-tight text-[#e8f2fb]">
-                        {task.title}
-                      </span>
+                      <span className="line-clamp-2 flex-1 leading-tight text-[#e8f2fb]">{task.title}</span>
                       <span
                         className="mt-[4px] h-1.5 w-1.5 shrink-0 rounded-full"
                         style={{ background: priorityDot(task.priority) }}
@@ -707,9 +559,7 @@ export function TideMirrorWidget({
                     if (e.key === 'Enter' && quickTask.trim()) {
                       onAddTask(quickTask.trim());
                       setQuickTask('');
-                      onReact?.(
-                        lang === 'zh' ? '记在潮汐镜里啦～' : 'Noted on the Tide Mirror~',
-                      );
+                      onReact?.(lang === 'zh' ? '记在潮汐镜里啦～' : 'Noted on the Tide Mirror~');
                     }
                   }}
                   placeholder={lang === 'zh' ? '写一件事，回车…' : 'Add a task, Enter…'}
