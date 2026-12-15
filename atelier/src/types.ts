@@ -1,12 +1,12 @@
 export type Lang = 'en' | 'zh';
 export type Theme = 'dark' | 'light';
-export type Palette = 'claude' | 'whale';
+export type Palette = 'claude' | 'whale' | 'atlas' | 'snow';
 export type AppMode = 'atelier' | 'sanctuary';
 export type Surface = 'overview' | 'tasks' | 'calendar' | 'pomodoro' | 'memo';
 export type CompanionId = 'claude' | 'deepseek';
 export type AIProvider = 'ollama' | 'openai' | 'anthropic' | 'gemini';
 export type Expression = 'normal' | 'smiling' | 'blushing' | 'pouting';
-export type SanctuaryScene = 'claude-desk' | 'claude-reading' | 'whale-bedroom';
+export type SanctuaryScene = 'claude-desk' | 'claude-reading' | 'whale-bedroom' | 'cloud-atlas' | 'first-snow';
 
 export type TaskStatus = 'todo' | 'doing' | 'done' | 'archived';
 export type Priority = 0 | 1 | 2 | 3;

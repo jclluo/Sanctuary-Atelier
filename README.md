@@ -27,11 +27,11 @@
 ## Highlights
 
 ### 1. Redesigned Desk & Dual-Mode Architecture
-- **Today Hero Dashboard**: Opens with a time-aware serif greeting, daily focus totals, completed count, streak stats, and a live cropped view of your active room that smoothly expands into full-screen Sanctuary mode (`Ctrl/Cmd + Shift + S`). Switching companions swaps the entire desk palette between **Claude's Library** (obsidian, ivory, warm amber) and **Tide Room** (bathyal navy, glacial cyan, lantern amber) on an identical layout.
+- **Today Hero Dashboard**: Opens with a time-aware serif greeting, daily focus totals, completed count, streak stats, and a live cropped view of your active room that smoothly expands into full-screen Sanctuary mode (`Ctrl/Cmd + Shift + S`). Switching rooms adapts the entire desk palette across four distinct themes—**Claude's Library** (obsidian & amber), **Tide Room** (bathyal navy & glacial cyan), **Cloud Atlas** (astral violet & warm peach), and **First Snow** (moonlit jade & blossom gold)—each with Dark and Light variants on an identical layout.
 - **Unified Planning Surfaces**:
   - **Tasks**: Hierarchical subtasks, drag-to-reorder, High / Medium / Low segmented priorities, smart due-date chips with custom calendar popover, one-click **Use for focus** binding, and live status counts.
   - **Calendar**: Monday-first Month / Week / Day views with unified event color tokens, collapsible event composer, custom 24-hour time picker, drag-to-reschedule, and `.ics` import/export.
-  - **Focus**: Shared circular desk timer synchronized across Today, Focus, the top navigation tab (`Focus · 24:32`), the Library wall clock, and the Tide Room porthole, with exact background-tab completion, full-screen **Zen Focus**, and **Focus Lock**.
+  - **Focus**: Shared circular desk timer synchronized across Today, Focus, the top navigation tab (`Focus · 24:32`), the Library wall clock, the Tide Room porthole, and the Sky room dials, with exact background-tab completion, full-screen **Zen Focus**, and **Focus Lock**.
   - **Notes**: Ruled archival notebook with baseline-aligned lines, Markdown preview, one-click promote-to-task, and live persistence status (`Saving… / Saved / Not saved, retrying…`).
   - **Command Palette**: Press `Ctrl/Cmd + K` anywhere for instant navigation and quick actions.
 
@@ -42,14 +42,24 @@
 - **Bathyal Tide Room**:
   - **2.5D Underwater Porthole**: Animated water refraction, passing humpback whale, six pulsing jellyfish, distant fish schools, caustic reflections, and an etched-glass countdown timer.
   - **Recessed 3D Wall Mirror**: Sleeps cleanly into smoked glass when dormant, shows a clear agenda-first schedule (with tap-to-expand month calendar) on the front, and flips 180° to Focus & Todo controls with full keyboard accessibility (`inert` hidden faces and arrow-key day navigation).
-- **Zero-Flash Companion Switching & Responsive Framing**:
-  - Switching between Claude and DeepSeek preloads and decodes all target room masks, underwater layers, character rigs, and portraits behind a soft palette-tinted threshold veil before crossfading—eliminating asset pop-in.
+- **Cloud Atlas (Gemini)**:
+  - **Observatory above the clouds**: Milky Way sky panorama, brass telescope, moon-phase dial, warm desk lamp, and **Astral Violet / Wisteria Dawn** palettes.
+  - **Interactive atmosphere & poses**: Three poses (**Rest**, **Atlas**, **Observe**) with auto-roaming, subtle blinking, flickering lamp glow, rising teacup steam, twinkling starfield, periodic and tap-triggered shooting stars, plus an in-room Pomodoro dial and quick Tasks/Calendar bar.
+- **First Snow (White Dragon)**:
+  - **Moonlit alpine pavilion**: Cloud-sea mountain peaks, green aurora, snow-dusted white blossoms, floating lotus lanterns, and **Moonlit Jade / Snow Blossom** palettes.
+  - **Interactive atmosphere & poses**: Three poses (**Lotus**, **Peaks**, **Pool**) with auto-roaming, natural blinking, animated water ripples (reacting to tail/lantern motion and taps), shimmering moon reflection, drifting petals, plus an in-room Pomodoro dial and quick Tasks/Calendar bar.
+- **Zero-Flash Room Switching & Responsive Framing**:
+  - Switching between rooms preloads and decodes target scene layers, character rigs, and portraits behind a soft palette-tinted threshold veil before crossfading—eliminating asset pop-in.
   - Enlarged, blurred scene backdrops replace flat black letterbox bars when the companion drawer opens or on narrow screens; phone viewports display a readable **Next** commitment banner and 44 px touch controls.
 
 <p align="center">
   <img src="docs/sanctuary-library.jpg" width="32.5%" alt="Claude's Library with wall clock and sunlit courtyard">
   <img src="docs/sanctuary-tide.jpg" width="32.5%" alt="Tide Room with underwater porthole and recessed 3D mirror">
   <img src="docs/sanctuary-reading.jpg" width="32.5%" alt="Claude's candlelit Reading Room">
+</p>
+<p align="center">
+  <img src="docs/sanctuary-cloud-atlas.webp" width="49%" alt="Cloud Atlas observatory with Gemini">
+  <img src="docs/sanctuary-first-snow.webp" width="49%" alt="First Snow moonlit pavilion with White Dragon">
 </p>
 
 ### 3. Persistent Lofi Desk Console & 6-Layer Ambient Soundscapes
@@ -154,7 +164,7 @@ Open **http://127.0.0.1:5173** in your browser. Your local workspace file is cre
 │   │   └── scenes/                           # Living Sanctuary room masks, rigs & underwater layers
 │   ├── src/
 │   │   ├── components/
-│   │   │   ├── sanctuary/                    # Library, Reading Room, Tide Room, 3D mirror & lighting
+│   │   │   ├── sanctuary/                    # Library, Reading Room, Tide Room, Cloud Atlas, First Snow & 3D mirror
 │   │   │   ├── surfaces/                     # Today (Overview), Tasks, Calendar, Focus, Notes
 │   │   │   ├── AtelierLayout.tsx             # Navigation masthead, surfaces & persistent audio strip
 │   │   │   ├── CompanionDrawer.tsx           # Ollama / Cloud API companion drawer & audit trail
@@ -165,7 +175,7 @@ Open **http://127.0.0.1:5173** in your browser. Your local workspace file is cre
 │   │   │   ├── RoomBanner.tsx                # Live cropped room hero & greeting banner
 │   │   │   └── SettingsModal.tsx             # Theme, language, server-side AI keys & backups
 │   │   ├── context/WorkbenchContext.tsx      # Unified state, dirty-tracked disk sync & transitions
-│   │   └── lib/                              # Clock store, asset preloader, calendar, AI, i18n, ICS, storage
+│   │   └── lib/                              # Room registry, clock store, asset preloader, calendar, AI, i18n, ICS, storage
 │   └── vite.config.ts                        # Hardened local JSON store, daily snapshots, secrets & AI proxy
 ├── .agents/skills/sanctuary-atelier/         # Cross-agent skill & zero-dependency CLI
 ├── docs/                                     # Logo & interface preview screenshots

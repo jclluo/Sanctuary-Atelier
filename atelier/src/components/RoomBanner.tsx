@@ -1,16 +1,17 @@
+import { t } from '@/lib/i18n';
+import { primaryRooms, roomFor, type PrimaryScene } from '@/lib/rooms';
+import { SkyArt } from './sanctuary/SkyArt';
 import { LibraryLight, localLight } from './sanctuary/LibraryLight';
 import { displayDate } from '@/lib/calendar';
 import { SceneLayer } from './sanctuary/SceneLayer';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowUpRight,
-  BookOpen,
   CalendarDays,
   CheckCheck,
   ChevronDown,
   Flame,
   Timer,
-  Waves,
   X,
 } from 'lucide-react';
 import { useWorkbench } from '@/context/WorkbenchContext';
@@ -51,7 +52,7 @@ export function Sheet({ title, close, children }: { title: string; close: () => 
   );
 }
 
-export function RoomArt({ tide }: { tide: boolean }) {
+export function RoomArt({ scene }: { scene: PrimaryScene }) {
   const {
     data: {
       settings: { lang },
@@ -91,9 +92,11 @@ export function RoomArt({ tide }: { tide: boolean }) {
   const light = localLight(new Date().getHours());
   const props = { lang, pointerRef, onSpeak: () => {}, onSpawnHeart: () => {} };
   return (
-    <div className="room-art" ref={holder} aria-hidden="true" inert>
+    <div className="room-art" data-scene={scene} ref={holder} aria-hidden="true" inert>
       <div className="room-stage" style={{ transform: 'scale(' + scale + ')' }}>
-        {tide ? (
+        {scene === 'cloud-atlas' || scene === 'first-snow' ? (
+          <SkyArt scene={scene} pose={0} />
+        ) : scene === 'whale-bedroom' ? (
           <>
             {!still && <UnderwaterWindow layersBasePath="/assets/scenes/whale/window_layers" />}
             <img alt="" src={'/assets/scenes/whale/bedroom' + (still ? '.jpg' : '_fg_mask.png')} />
@@ -133,7 +136,7 @@ export function RoomArt({ tide }: { tide: boolean }) {
 export function RoomBanner() {
   const { data, focusStats, setSurface, setSanctuaryScene, setMode, zenOpen } = useWorkbench();
   const zh = data.settings.lang === 'zh';
-  const tide = data.settings.sanctuaryScene === 'whale-bedroom';
+  const active = roomFor(data.settings.sanctuaryScene);
   const [sheet, setSheet] = useState<'rooms' | 'stats' | null>(null);
   const today = new Date();
   const hour = today.getHours();
@@ -158,8 +161,7 @@ export function RoomBanner() {
   ).length;
   const { todayMinutes, streakDays, last7Days } = focusStats;
   const max = Math.max(1, ...last7Days.map((d) => d.minutes));
-  const roomNames = zh ? ['潮汐室', 'Claude 的图书馆'] : ['Tide Room', 'Claude’s Library'];
-  const room = roomNames[tide ? 0 : 1];
+  const room = t(data.settings.lang, active.name);
   const enterLabel = (zh ? '进入' : 'Enter ') + room;
   function enterRoom() {
     if (data.settings.sanctuaryScene === 'claude-reading') setSanctuaryScene('claude-desk');
@@ -170,9 +172,9 @@ export function RoomBanner() {
     <section className="banner">
       {!zenOpen &&
         !(data.settings.focusLock && data.pomo.status !== 'idle' && data.pomo.phase === 'focus') &&
-        [false, true].map((isTide) => (
-          <SceneLayer key={String(isTide)} kind="banner" active={tide === isTide}>
-            <RoomArt tide={isTide} />
+        primaryRooms.map(({ scene }) => (
+          <SceneLayer key={scene} kind="banner" active={active.scene === scene}>
+            <RoomArt scene={scene} />
           </SceneLayer>
         ))}
       <button className="scene-entry" aria-label={enterLabel} onClick={enterRoom} tabIndex={-1} />
@@ -205,7 +207,7 @@ export function RoomBanner() {
         </div>
         <div className="portals">
           <button className="entrance-name" aria-label={enterLabel} onClick={enterRoom}>
-            {tide ? <Waves size={16} /> : <BookOpen size={16} />}
+            <active.Icon size={16} />
             <span>{enterLabel}</span>
             <ArrowUpRight size={15} />
           </button>
@@ -222,25 +224,22 @@ export function RoomBanner() {
       {sheet === 'rooms' && (
         <Sheet title={zh ? '选择房间' : 'Choose a room'} close={() => setSheet(null)}>
           <div className="rooms">
-            {(['whale-bedroom', 'claude-desk'] as const).map((scene, i) => (
+            {primaryRooms.map(({ scene, art, name }) => (
               <button
                 key={scene}
-                aria-pressed={(i === 0) === tide}
+                aria-pressed={active.scene === scene}
                 onClick={() => {
                   setSanctuaryScene(scene);
                   setSheet(null);
                 }}
               >
-                <img
-                  alt=""
-                  src={'/assets/scenes/' + (i === 0 ? 'whale/bedroom' : 'claude/library') + '.jpg'}
-                />
-                {roomNames[i]}
+                <img alt="" src={'/assets/scenes/' + art} />
+                {t(data.settings.lang, name)}
               </button>
             ))}
           </div>
           <button className="primary" onClick={enterRoom}>
-            {zh ? '进入当前房间' : 'Enter ' + roomNames[tide ? 0 : 1]} <ArrowUpRight size={16} />
+            {zh ? '进入当前房间' : 'Enter ' + room} <ArrowUpRight size={16} />
           </button>
         </Sheet>
       )}

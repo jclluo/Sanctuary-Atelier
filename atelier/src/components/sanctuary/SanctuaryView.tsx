@@ -1,3 +1,5 @@
+import { primaryRooms, skyScenes } from '@/lib/rooms';
+import { SkyRoom, SkyBar, useSkyPose } from './SkyRoom';
 import { LibraryLight, localLight } from './LibraryLight';
 import { NextEvent } from '../NextEvent';
 
@@ -13,9 +15,7 @@ import {
   Moon,
   Pause,
   Play,
-  Sparkles,
   Sun,
-  Waves,
 } from 'lucide-react';
 import { useWorkbench } from '@/context/WorkbenchContext';
 import { useRemainingMs } from '@/lib/clock';
@@ -119,11 +119,12 @@ export function SanctuaryView() {
   const portrait = stageStyle.k < 0.8 && stageStyle.y >= 174;
   const libraryPoses = lang === 'zh' ? ['书桌', '拱门', '长廊'] : ['Desk', 'Arch', 'Gallery'];
   const tidePoses = lang === 'zh' ? ['坐下', '趴下', '窗边'] : ['Sit', 'Lie down', 'Window'];
-  const backdrops = {
-    'claude-desk': 'claude/library.jpg',
-    'claude-reading': 'reading-bg.webp',
-    'whale-bedroom': 'whale/bedroom.jpg',
-  };
+  const sky = skyScenes.find((id) => id === scene);
+  const { poses, choosePose } = useSkyPose(sky, data.settings);
+  const backdrops = [
+    ...primaryRooms.map(({ scene, art }) => [scene, art]),
+    ['claude-reading', 'reading-bg.webp'],
+  ];
 
   // Responsive stage fitting inside the available viewport
   useLayoutEffect(() => {
@@ -134,10 +135,12 @@ export function SanctuaryView() {
       const vh = box.clientHeight;
       // Reserve the two toolbar rows on short, narrow viewports.
       const narrow = vw <= 720;
-      const top = narrow && vh - (vw * 572) / 1024 < 226 ? 112 : 0;
-      const k = Math.min(vw / 1024, Math.max(1, vh - top) / 572);
+      const shortSky = sky && vh < 525;
+      const top = narrow && vh - (vw * 572) / 1024 < 226 ? 112 : shortSky ? 36 : 0;
+      const bottom = shortSky ? 54 : 0;
+      const k = Math.min(vw / 1024, Math.max(1, vh - top - bottom) / 572);
       const x = (vw - 1024 * k) / 2;
-      const y = top + (vh - top - 572 * k) / 2;
+      const y = top + (vh - top - bottom - 572 * k) / 2;
       stageRectRef.current = {
         x: box.getBoundingClientRect().left + x,
         y: box.getBoundingClientRect().top + y,
@@ -153,7 +156,7 @@ export function SanctuaryView() {
       ro.disconnect();
       window.removeEventListener('resize', fit);
     };
-  }, [aiOpen]);
+  }, [aiOpen, sky]);
 
   // Live wall clock tick
   useEffect(() => {
@@ -253,8 +256,8 @@ export function SanctuaryView() {
       if (irisActive || target === scene) return;
       if (
         matchMedia('(prefers-reduced-motion: reduce)').matches ||
-        target === 'whale-bedroom' ||
-        scene === 'whale-bedroom'
+        !((target === 'claude-reading' && scene === 'claude-desk') ||
+          (target === 'claude-desk' && scene === 'claude-reading'))
       ) {
         setSanctuaryScene(target);
         return;
@@ -405,7 +408,7 @@ export function SanctuaryView() {
           whalePointerRef.current.active = false;
         }}
       >
-        {Object.entries(backdrops).map(([id, path]) => (
+        {backdrops.map(([id, path]) => (
           <div
             key={id}
             className="room-bleed"
@@ -441,28 +444,14 @@ export function SanctuaryView() {
                 boxShadow: 'var(--shadow-card)',
               }}
             >
-              {(
-                [
-                  [
-                    'claude-desk',
-                    t(lang, 'sceneClaudeDesk'),
-                    <Sparkles key="1" className="h-3 w-3" />,
-                    '#e5aa3b',
-                    null,
-                  ],
-                  [
-                    'whale-bedroom',
-                    t(lang, 'sceneWhaleBedroom'),
-                    <Waves key="4" className="h-3 w-3" />,
-                    '#54c8ec',
-                    '#f0a04b',
-                  ],
-                ] as const
-              ).map(([id, label, icon, swatch, secondarySwatch]) => {
+              {primaryRooms.map(({ scene: id, name, Icon, colors }) => {
                 const active = scene === id;
+                const label = t(lang, name);
+                const [, swatch, secondarySwatch] = colors[data.settings.theme];
                 return (
                   <button
                     key={id}
+                    title={label}
                     aria-label={label}
                     aria-pressed={active}
                     onClick={() => void transitionWithIris(id)}
@@ -495,7 +484,7 @@ export function SanctuaryView() {
                         />
                       )}
                     </span>
-                    {icon}
+                    <Icon size={14} />
                     <span className="hidden sm:inline">{label}</span>
                   </button>
                 );
@@ -631,7 +620,7 @@ export function SanctuaryView() {
                 {t(lang, 'sceneClaudeReading')}
               </button>
             )}
-            <div className="pose-picks">
+            {!sky && <div className="pose-picks">
               {scene === 'claude-desk'
                 ? CLAUDE_HOTSPOTS.map((h, i) => (
                     <button
@@ -653,8 +642,12 @@ export function SanctuaryView() {
                       {tidePoses[i]}
                     </button>
                   ))}
-            </div>
+            </div>}
           </div>
+        )}
+        {sky && (
+          <SkyBar scene={sky} pose={poses[sky]} select={choosePose} count={openTasks.length}
+            top={portrait ? stageStyle.y + 572 * stageStyle.k + 72 : undefined} />
         )}
         {/* Scaled 1024×572 Scenic Stage */}
         <div
@@ -1078,6 +1071,13 @@ export function SanctuaryView() {
               )}
             </div>
           </SceneLayer>
+
+          {skyScenes.map((id) => (
+            <SceneLayer key={id} kind="room" active={scene === id} covered={irisActive}>
+              <SkyRoom scene={id} pose={poses[id]} portrait={portrait} select={choosePose}
+                time={timeText} phase={phaseShort} remaining={pomoFrac} />
+            </SceneLayer>
+          ))}
 
           {/* Clock Iris Overlay Canvas */}
           <canvas

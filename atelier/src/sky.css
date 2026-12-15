@@ -1,0 +1,353 @@
+/* Room-specific colors on the common Atelier desk. */
+:root[data-palette='atlas'] {
+  --sky-art: url('/assets/scenes/atlas/rest.webp');
+  --hero: #1d1731;
+  --shine: #ebd1ff;
+  --sky-deep: #0e0c1c;
+  --sky-base: #19162c;
+  --sky-accent: #d6baff;
+  --sky-light: #f8f5ff;
+  --sky-ink: #302447;
+  --sky-deep-accent: #7046a0;
+  --sky-gold: #ffbc91;
+  --sky-arc: #ad8afd;
+}
+:root[data-palette='snow'] {
+  --sky-art: url('/assets/scenes/snow/lotus.webp');
+  --hero: #092433;
+  --shine: #b6f7eb;
+  --sky-deep: #061619;
+  --sky-base: #0d2429;
+  --sky-accent: #9cebd7;
+  --sky-light: #eff8f5;
+  --sky-ink: #143735;
+  --sky-deep-accent: #12675f;
+  --sky-gold: #ffdb9a;
+  --sky-arc: #51bcb7;
+}
+:root:is([data-palette='atlas'], [data-palette='snow'])[data-theme='dark'] {
+  --bg-canvas: var(--sky-deep);
+  --bg-elevated: var(--sky-base);
+  --ink-primary: var(--sky-light);
+  --ink-secondary: color-mix(in srgb, var(--sky-light) 80%, var(--sky-base));
+  --ink-muted: color-mix(in srgb, var(--sky-light) 64%, var(--sky-base));
+  --accent-brass: var(--sky-accent);
+  --accent-brass-bright: var(--shine);
+  --accent-lantern: var(--sky-gold);
+  --ink-on-accent: var(--sky-deep);
+  --btn-primary-bg: linear-gradient(116deg, var(--shine), var(--sky-arc));
+  --arc-start: var(--shine);
+  --arc-end: var(--sky-arc);
+}
+:root:is([data-palette='atlas'], [data-palette='snow'])[data-theme='light'] {
+  --bg-canvas: var(--sky-light);
+  --bg-elevated: #fff;
+  --ink-primary: var(--sky-ink);
+  --ink-secondary: color-mix(in srgb, var(--sky-ink) 85%, white);
+  --ink-muted: color-mix(in srgb, var(--sky-ink) 72%, white);
+  --accent-brass: var(--sky-deep-accent);
+  --accent-brass-bright: var(--sky-deep-accent);
+  --accent-lantern: #85451d;
+  --ink-on-accent: #fff;
+  --btn-primary-bg: linear-gradient(116deg, var(--sky-deep-accent), var(--sky-ink));
+}
+:root:is([data-palette='atlas'], [data-palette='snow']) {
+  --bg-surface: color-mix(in srgb, var(--bg-elevated), var(--accent-brass) 4%);
+  --bg-surface-hover: color-mix(in srgb, var(--bg-elevated), var(--accent-brass) 12%);
+  --bg-subtle: color-mix(in srgb, var(--accent-brass) 6%, transparent);
+  --bg-glass: color-mix(in srgb, var(--bg-elevated) 86%, transparent);
+  --border-subtle: color-mix(in srgb, var(--accent-brass) 14%, transparent);
+  --border-default: color-mix(in srgb, var(--accent-brass) 23%, transparent);
+  --border-strong: color-mix(in srgb, var(--accent-brass) 56%, transparent);
+  --accent-brass-soft: color-mix(in srgb, var(--accent-brass) 14%, transparent);
+  --accent-lantern-soft: color-mix(in srgb, var(--accent-lantern) 16%, transparent);
+  --accent-glow: color-mix(in srgb, var(--accent-brass) 34%, transparent);
+  --btn-primary-shadow: 0 5px 19px -7px var(--accent-glow);
+  --surface-highlight: var(--bg-subtle);
+  --shadow-card: inset 0 1px 0 var(--surface-highlight), 0 10px 30px -14px #09041f30;
+  --shadow-float: 0 20px 70px -10px #03031857, 0 0 0 1px var(--border-default);
+  --sanctuary-backdrop: var(--sky-deep);
+  --sanctuary-ink: var(--ink-primary);
+  --sanctuary-ink-muted: var(--ink-secondary);
+  --sanctuary-glass: color-mix(in srgb, var(--bg-elevated) 91%, transparent);
+  --sanctuary-border: var(--border-default);
+  --sanctuary-frame-shadow: 0 0 80px #02081859;
+  --zen-backdrop: radial-gradient(ellipse at center, var(--bg-elevated), var(--bg-canvas));
+  --memo-margin-rule: var(--border-default);
+  --portrait-scrim-mid: color-mix(in srgb, var(--bg-elevated) 33%, transparent);
+  --portrait-scrim-top: color-mix(in srgb, var(--bg-elevated) 16%, transparent);
+}
+:is([data-palette='atlas'], [data-palette='snow']) .detail {
+  background-image:
+    linear-gradient(90deg, var(--bg-canvas), color-mix(in srgb, var(--bg-canvas), transparent 15%)),
+    linear-gradient(0deg, var(--bg-canvas), transparent 80%), var(--sky-art);
+}
+html:is([data-palette-shift='snow'], [data-palette-shift='atlas']) .room-threshold-veil {
+  background: radial-gradient(ellipse, var(--accent-glow), transparent 75%);
+}
+.scene-loading-veil[data-target='atlas'] {
+  --mist: #b299fb;
+}
+.scene-loading-veil[data-target='snow'] {
+  --mist: #87ffe0;
+}
+.scene-loading-veil:is([data-target='atlas'], [data-target='snow']) {
+  background: radial-gradient(ellipse, color-mix(in srgb, var(--mist) 26%, transparent), #04061bbd);
+}
+.scene-loading-veil:is([data-target='atlas'], [data-target='snow'])::after {
+  background: linear-gradient(90deg, transparent, var(--mist), transparent);
+}
+
+.sky-stage,
+.sky-art,
+.sky-art img,
+.sky-art canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.sky-art {
+  pointer-events: none;
+}
+.sky-resident,
+.sky-speech {
+  position: absolute;
+  z-index: 4;
+  border-radius: 24px;
+}
+.sky-resident {
+  cursor: pointer;
+}
+.sky-speech {
+  transform: translateX(-50%);
+  background: var(--sanctuary-glass);
+  color: var(--sanctuary-ink);
+  padding: 7px 16px;
+  border: 1px solid var(--sanctuary-border);
+  pointer-events: none;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.sky-speech:empty {
+  display: none;
+}
+.sky-dial {
+  position: absolute;
+  z-index: 5;
+  left: 96px;
+  top: 50px;
+  width: 120px;
+  height: 120px;
+  color: #ffe1a9;
+}
+.moonlight .sky-dial {
+  left: 319px;
+  top: 108px;
+  width: 96px;
+  height: 96px;
+  color: #fff6d6;
+}
+.sky-dial > svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.sky-dial button {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border-radius: 50%;
+  transition: box-shadow 240ms;
+}
+.sky-time {
+  inset: 20px;
+  flex-direction: column;
+  gap: 3px;
+  background: radial-gradient(#29192dfc, #372033f7 64%, #2d1a2db0);
+  box-shadow:
+    inset 0 0 0 1px #ffda9970,
+    0 0 8px #13051c90;
+}
+.moonlight .sky-time {
+  inset: 5px;
+  background: radial-gradient(#fffaf3be, #fffbef4d 58%, transparent 72%);
+  color: #21364b;
+  box-shadow: none;
+}
+.sky-time small {
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+.sky-time strong {
+  font-family: var(--font-sans);
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+  letter-spacing: -0.04em;
+}
+.moonlight .sky-time strong {
+  font-size: 21px;
+}
+.sky-reset {
+  right: 0;
+  bottom: 0;
+  width: 30px;
+  height: 30px;
+  background: #2b1e31;
+  border: 1px solid #fdd59caa;
+}
+.moonlight .sky-reset {
+  right: -5px;
+  bottom: -5px;
+  background: #19394b;
+}
+.sky-dial button:hover,
+.sky-dial button:focus-visible {
+  box-shadow:
+    0 0 19px #ffe4acbf,
+    inset 0 0 0 1px #ffebc8;
+}
+.sky-tools {
+  position: absolute;
+  z-index: 14;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+.sky-tools > * {
+  background: var(--sanctuary-glass);
+  border: 1px solid var(--sanctuary-border);
+  box-shadow: var(--shadow-float);
+  color: var(--sanctuary-ink);
+  backdrop-filter: blur(18px);
+  border-radius: 48px;
+  display: flex;
+  padding: 4px;
+  gap: 3px;
+}
+.sky-tools button {
+  border-radius: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 34px;
+  padding: 0 14px;
+}
+.sky-tools > button {
+  min-height: 44px;
+}
+.sky-tools button:hover {
+  color: var(--accent-brass-bright);
+}
+.sky-tools button[aria-pressed='true'] {
+  background: var(--btn-primary-bg);
+  color: var(--ink-on-accent);
+}
+.sky-stage button:focus-visible,
+.sky-tools button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+@container (max-width: 1150px) {
+  .living-bar .hidden.sm\:inline,
+  .living-bar .music-toggle span {
+    display: none;
+  }
+}
+@container (max-width: 720px) {
+  .room-frame .living-bar > div:first-child > button {
+    width: auto;
+    max-width: 116px;
+    line-height: 1.15;
+  }
+  .sky-tools {
+    gap: 4px;
+  }
+  .sky-tools button {
+    padding: 0 8px;
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .sky-tools > button span,
+  .sky-tools > div svg {
+    display: none;
+  }
+  .sky-speech {
+    font-size: 22px;
+    padding: 10px 20px;
+    max-width: 336px;
+    white-space: normal;
+    text-align: center;
+  }
+}
+@container (max-width: 350px) {
+  .room-frame .living-bar > div:first-child > button {
+    font-size: 0;
+    width: 44px;
+    gap: 0;
+  }
+}
+@media (min-width: 701px) {
+  .banner .room-art[data-scene='cloud-atlas'] {
+    transform: translateY(-55%);
+  }
+  .banner .room-art[data-scene='first-snow'] {
+    transform: translateY(-37%);
+  }
+}
+@media (max-width: 700px) {
+  .banner .room-art[data-scene='first-snow'] {
+    transform: translate(-65%, -48%);
+  }
+  .banner .room-art[data-scene='cloud-atlas'] {
+    transform: translate(-32%, -56%);
+  }
+  .immersion .room-art[data-scene='first-snow'] {
+    transform: translate(-39%, -12%);
+  }
+}
+
+@media (max-height: 524px) {
+  .sky-tools {
+    bottom: 3px;
+  }
+  .sky-tools > button,
+  .sky-tools > div {
+    max-height: 48px;
+  }
+  .sky-tools button {
+    min-height: 40px;
+  }
+}
+
+.sky-spot {
+  position: absolute;
+  z-index: 3;
+  cursor: pointer;
+  border-radius: 50%;
+}
+.sky-spot:hover,
+.sky-spot:focus-visible {
+  background: radial-gradient(ellipse, #fff7c938, transparent 70%);
+}
+@media (max-height: 524px) {
+  .sky-reset::before {
+    content: '';
+    position: absolute;
+    inset: -18px;
+    border-radius: 50%;
+  }
+}

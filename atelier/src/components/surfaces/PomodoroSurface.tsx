@@ -1,3 +1,4 @@
+import { roomFor } from '@/lib/rooms';
 import { DeskTimer } from '../DeskTimer';
 import { TaskPicker } from '../DeskFields';
 import { displayDate } from '@/lib/calendar';
@@ -625,7 +626,7 @@ function ZenFocusModal({ isFocusLocked }: { isFocusLocked: boolean }) {
         if (!isFocusLocked) setZenOpen(false);
       }}
     >
-      <RoomArt tide={data.settings.sanctuaryScene === 'whale-bedroom'} />
+      <RoomArt scene={roomFor(data.settings.sanctuaryScene).scene} />
       {/* Top status badge / Close button */}
       {isFocusLocked ? (
         <div

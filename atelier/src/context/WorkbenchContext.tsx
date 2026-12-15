@@ -1,3 +1,4 @@
+import { resolveScene, roomFor } from '@/lib/rooms';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AIActionProposal,
@@ -359,8 +360,7 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
   const prevThemeRef = useRef<WorkbenchSettings['theme'] | null>(null);
 
   // Apply theme, room-driven palette, and deliberate room-threshold transitions to <html>
-  const activePalette: Palette =
-    data.settings.sanctuaryScene === 'whale-bedroom' ? 'whale' : 'claude';
+  const activePalette = roomFor(data.settings.sanctuaryScene).palette;
 
   useEffect(() => {
     const root = document.documentElement;
@@ -399,15 +399,8 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
     // Sync PWA / iPadOS top chrome theme-color to --bg-elevated so it blends seamlessly with the header
     const themeColorMeta = document.querySelector('meta[name="theme-color"]');
     if (themeColorMeta) {
-      const bgHex =
-        activePalette === 'whale'
-          ? data.settings.theme === 'dark'
-            ? '#091320'
-            : '#f5f9fc'
-          : data.settings.theme === 'dark'
-            ? '#111013'
-            : '#faf8f4';
-      themeColorMeta.setAttribute('content', bgHex);
+      const background = getComputedStyle(root).getPropertyValue('--bg-elevated').trim();
+      if (background) themeColorMeta.setAttribute('content', background);
     }
 
     prevPaletteRef.current = activePalette;
@@ -1542,23 +1535,10 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
 
   const applySettingsPatch = useCallback((patch: Partial<WorkbenchSettings>) => {
     setData((prev) => {
-      let nextScene = patch.sanctuaryScene ?? prev.settings.sanctuaryScene;
-      let nextPalette: Palette = nextScene === 'whale-bedroom' ? 'whale' : 'claude';
-      let nextCompanion: CompanionId = patch.companion ?? prev.settings.companion;
-
-      if (patch.palette !== undefined && patch.sanctuaryScene === undefined) {
-        nextPalette = patch.palette;
-        if (patch.palette === 'whale' && nextScene !== 'whale-bedroom') {
-          nextScene = 'whale-bedroom';
-        } else if (patch.palette === 'claude' && nextScene === 'whale-bedroom') {
-          nextScene = 'claude-desk';
-        }
-        if (patch.companion === undefined) {
-          nextCompanion = nextPalette === 'whale' ? 'deepseek' : 'claude';
-        }
-      } else if (patch.sanctuaryScene !== undefined && patch.companion === undefined) {
-        nextCompanion = nextScene === 'whale-bedroom' ? 'deepseek' : 'claude';
-      }
+      const nextScene = resolveScene(prev.settings.sanctuaryScene, patch);
+      const room = roomFor(nextScene);
+      const nextCompanion = patch.companion ??
+        ((patch.palette || patch.sanctuaryScene) ? room.chat : undefined) ?? prev.settings.companion;
 
       return {
         ...prev,
@@ -1568,7 +1548,7 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
           aiApiKey: '',
           companion: nextCompanion,
           sanctuaryScene: nextScene,
-          palette: nextPalette,
+          palette: room.palette,
           music: patch.music ? { ...prev.settings.music, ...patch.music } : prev.settings.music,
         },
       };
@@ -1578,18 +1558,16 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
   const transitionToSceneWithPreload = useCallback(
     (targetScene: SanctuaryScene, patch: Partial<WorkbenchSettings>, afterSwitch?: () => void) => {
       const curScene = dataRef.current.settings.sanctuaryScene;
-      const curPalette: Palette = curScene === 'whale-bedroom' ? 'whale' : 'claude';
-      const targetPalette: Palette = targetScene === 'whale-bedroom' ? 'whale' : 'claude';
-      const crossingCompanion = curPalette !== targetPalette;
-
-      if (!crossingCompanion) {
+      const targetPalette = roomFor(targetScene).palette;
+      const seq = ++switchSeqRef.current;
+      window.clearTimeout(veilFadeTimerRef.current);
+      if (roomFor(curScene).palette === targetPalette) {
+        setSceneTransition(null);
         applySettingsPatch(patch);
         afterSwitch?.();
         return;
       }
 
-      const seq = ++switchSeqRef.current;
-      window.clearTimeout(veilFadeTimerRef.current);
       const alreadyReady = areSceneAssetsReady(targetScene);
       const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
@@ -1623,14 +1601,8 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
   const updateSettings = useCallback(
     (patch: Partial<WorkbenchSettings>) => {
       const cur = dataRef.current.settings;
-      let nextScene = patch.sanctuaryScene ?? cur.sanctuaryScene;
-      if (patch.palette !== undefined && patch.sanctuaryScene === undefined) {
-        if (patch.palette === 'whale' && nextScene !== 'whale-bedroom') nextScene = 'whale-bedroom';
-        else if (patch.palette === 'claude' && nextScene === 'whale-bedroom') nextScene = 'claude-desk';
-      }
-      const curPalette: Palette = cur.sanctuaryScene === 'whale-bedroom' ? 'whale' : 'claude';
-      const nextPalette: Palette = nextScene === 'whale-bedroom' ? 'whale' : 'claude';
-      if (curPalette !== nextPalette) {
+      if (patch.palette || patch.sanctuaryScene) {
+        const nextScene = resolveScene(cur.sanctuaryScene, patch);
         transitionToSceneWithPreload(nextScene, patch);
         return;
       }
@@ -1642,6 +1614,11 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
   const setCompanion = useCallback(
     (c: CompanionId) => {
       const curScene = dataRef.current.settings.sanctuaryScene;
+      if (!roomFor(curScene).chat) {
+        applySettingsPatch({ companion: c });
+        triggerExpression('smiling', 1800);
+        return;
+      }
       const nextScene: SanctuaryScene =
         c === 'deepseek'
           ? 'whale-bedroom'
@@ -1658,16 +1635,12 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
         () => triggerExpression('smiling', 1800),
       );
     },
-    [transitionToSceneWithPreload, triggerExpression],
+    [applySettingsPatch, transitionToSceneWithPreload, triggerExpression],
   );
 
   const setSanctuaryScene = useCallback(
     (s: SanctuaryScene) => {
-      transitionToSceneWithPreload(s, {
-        sanctuaryScene: s,
-        palette: s === 'whale-bedroom' ? 'whale' : 'claude',
-        companion: s === 'whale-bedroom' ? 'deepseek' : 'claude',
-      });
+      transitionToSceneWithPreload(s, { sanctuaryScene: s });
     },
     [transitionToSceneWithPreload],
   );

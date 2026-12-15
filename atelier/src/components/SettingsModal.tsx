@@ -1,3 +1,4 @@
+import { roomFor, primaryRooms } from '@/lib/rooms';
 import { useEffect, useRef, useState } from 'react';
 import {
   Bell,
@@ -79,16 +80,8 @@ export function SettingsModal() {
 
   const s = data.settings;
   const lang = s.lang;
-  const activePalette = s.sanctuaryScene === 'whale-bedroom' ? 'whale' : 'claude';
-
-  const activeThemeName =
-    activePalette === 'whale'
-      ? s.theme === 'dark'
-        ? t(lang, 'themeWhaleDark')
-        : t(lang, 'themeWhaleLight')
-      : s.theme === 'dark'
-        ? t(lang, 'themeDark')
-        : t(lang, 'themeLight');
+  const activeRoom = roomFor(s.sanctuaryScene);
+  const activeThemeName = t(lang, activeRoom.themes[s.theme]);
 
   const modelOptions = Array.from(
     new Set([...DEFAULT_MODELS.map((m) => m.id), ...ollamaModels, s.aiModel].filter((m) => m.trim().length > 0)),
@@ -238,7 +231,7 @@ export function SettingsModal() {
         </div>
 
         <div className="max-h-[76vh] space-y-6 overflow-y-auto px-6 py-5 text-sm">
-          {/* Room Atmosphere (Palette) — 2 visual specimen cards */}
+          {/* Room atmosphere */}
           <div>
             <div className="mb-2.5 flex items-center justify-between">
               <label className="atelier-eyebrow" style={{ color: 'var(--ink-muted)' }}>
@@ -249,41 +242,13 @@ export function SettingsModal() {
               </span>
             </div>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {(
-                [
-                  {
-                    id: 'claude' as const,
-                    title: t(lang, 'paletteClaude'),
-                    desc:
-                      s.theme === 'dark'
-                        ? t(lang, 'themeDark')
-                        : t(lang, 'themeLight'),
-                    icon: <Sparkles className="h-3.5 w-3.5" />,
-                    swatches:
-                      s.theme === 'dark'
-                        ? ['#0a090b', '#e5aa3b', '#ee6f5a']
-                        : ['#f1eee7', '#8a5508', '#b33020'],
-                  },
-                  {
-                    id: 'whale' as const,
-                    title: t(lang, 'paletteWhale'),
-                    desc:
-                      s.theme === 'dark'
-                        ? t(lang, 'themeWhaleDark')
-                        : t(lang, 'themeWhaleLight'),
-                    icon: <Waves className="h-3.5 w-3.5" />,
-                    swatches:
-                      s.theme === 'dark'
-                        ? ['#050b13', '#54c8ec', '#f0a04b']
-                        : ['#ebf1f6', '#086588', '#9d4f06'],
-                  },
-                ] as const
-              ).map((p) => {
-                const selected = activePalette === p.id;
+              {primaryRooms.map((room) => {
+                const selected = activeRoom === room;
                 return (
                   <button
-                    key={p.id}
-                    onClick={() => updateSettings({ palette: p.id })}
+                    key={room.palette}
+                    aria-pressed={selected}
+                    onClick={() => updateSettings({ palette: room.palette })}
                     className="group flex flex-col justify-between rounded-xl border p-3.5 text-left transition-all cursor-pointer"
                     style={{
                       background: selected ? 'var(--accent-brass-soft)' : 'var(--bg-surface)',
@@ -297,12 +262,12 @@ export function SettingsModal() {
                         style={{ color: selected ? 'var(--accent-brass-bright)' : 'var(--ink-primary)' }}
                       >
                         <span style={{ color: selected ? 'var(--accent-brass)' : 'var(--ink-muted)' }}>
-                          {p.icon}
+                          <room.Icon size={14} />
                         </span>
-                        {p.title}
+                        {t(lang, room.name)}
                       </span>
                       <span className="flex items-center gap-1" aria-hidden="true">
-                        {p.swatches.map((hex, i) => (
+                        {room.colors[s.theme].map((hex, i) => (
                           <span
                             key={i}
                             className="h-3 w-3 rounded-full border"
@@ -312,7 +277,7 @@ export function SettingsModal() {
                       </span>
                     </div>
                     <div className="mt-2 font-display text-xs italic" style={{ color: 'var(--ink-secondary)' }}>
-                      {p.desc}
+                      {t(lang, room.themes[s.theme])}
                     </div>
                   </button>
                 );
@@ -959,4 +924,3 @@ export function SettingsModal() {
     </div>
   );
 }
-

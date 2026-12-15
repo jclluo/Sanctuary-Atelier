@@ -6,6 +6,7 @@ import './index.css';
 import './nocturne.css';
 import './player.css';
 import './controls.css';
+import './sky.css';
 
 // Polyfill crypto.randomUUID on non-HTTPS LAN origins (Safari iPadOS over http://192.168.x.x)
 if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.randomUUID !== 'function') {

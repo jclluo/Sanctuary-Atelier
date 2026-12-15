@@ -1,9 +1,12 @@
+import { skyFrames } from './rooms';
 import type { SanctuaryScene } from '@/types';
 
 const decodedCache = new Map<string, HTMLImageElement>();
 const inflightLoads = new Map<string, Promise<HTMLImageElement | null>>();
 
 const SCENE_CORE_ASSETS: Record<SanctuaryScene, readonly string[]> = {
+  'cloud-atlas': ['/assets/scenes/' + skyFrames['cloud-atlas'][0]],
+  'first-snow': ['/assets/scenes/' + skyFrames['first-snow'][0]],
   'claude-desk': [
     '/assets/scenes/claude/library.jpg',
     '/assets/scenes/claude/library_fg_mask.png',
@@ -62,6 +65,8 @@ const SCENE_SECONDARY_ASSETS: Record<SanctuaryScene, readonly string[]> = {
     '/assets/portraits/deepseek/blushing.jpg',
     '/assets/portraits/deepseek/pouting.jpg',
   ],
+  'cloud-atlas': skyFrames['cloud-atlas'].slice(1).map((file) => '/assets/scenes/' + file),
+  'first-snow': skyFrames['first-snow'].slice(1).map((file) => '/assets/scenes/' + file),
   'claude-reading': [],
 };
 
@@ -126,10 +131,13 @@ export async function preloadSceneAssets(scene: SanctuaryScene, timeoutMs = 2400
 }
 
 export function warmCompanionAssets(activeScene: SanctuaryScene): () => void {
-  const target: SanctuaryScene = activeScene === 'whale-bedroom' ? 'claude-desk' : 'whale-bedroom';
   const run = () => {
     for (const src of SCENE_CORE_ASSETS[activeScene]) void loadCachedImage(src);
-    for (const src of SCENE_CORE_ASSETS[target]) void loadCachedImage(src);
+    // Keep the original pair warm for a swap. The sky rooms need just their own extra poses.
+    const next = activeScene === 'whale-bedroom' ? SCENE_CORE_ASSETS['claude-desk']
+      : activeScene === 'claude-desk' || activeScene === 'claude-reading' ? SCENE_CORE_ASSETS['whale-bedroom']
+      : SCENE_SECONDARY_ASSETS[activeScene];
+    for (const src of next) void loadCachedImage(src);
   };
   const win = window as Window & {
     requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;

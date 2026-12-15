@@ -50,3 +50,6 @@ yarn-error.log*
 # Bundled demo track only - drop your own .m4a files in the same folder
 atelier/public/assets/music/*.m4a
 !atelier/public/assets/music/indigo-observatory.m4a
+
+# Local scene backups (not for the repo)
+backups/

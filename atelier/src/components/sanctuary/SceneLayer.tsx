@@ -9,7 +9,7 @@ export function SceneLayer({
 }: {
   active: boolean;
   covered?: boolean;
-  kind: 'room' | 'pose' | 'banner';
+  kind: 'room' | 'pose' | 'banner' | 'frame';
   children: ReactNode;
 }) {
   const [retained, setRetained] = useState(active);
@@ -37,7 +37,10 @@ export function SceneLayer({
     const from = interrupted.current;
     interrupted.current = null;
     const still = { opacity: 1, transform: 'none', filter: 'none' };
-    const frames = pose
+    // Alternate paintings share a camera. Crossfade them without moving the scenery.
+    const frames = kind === 'frame'
+      ? active ? [{ opacity: from ?? 0 }, still] : [still, still]
+      : pose
       ? active
         ? [{ opacity: from ?? 0, transform: 'translateY(3px)', filter: 'blur(2px)' }, still]
         : [
@@ -48,7 +51,7 @@ export function SceneLayer({
         ? [{ opacity: from ?? 0, transform: 'scale(1.035)' }, still]
         : [still, { opacity: 1, transform: 'scale(1.018)' }];
     const animation = el.animate(frames, {
-      duration: pose ? (active ? 500 : 300) : 850,
+      duration: pose ? (active ? 500 : 300) : kind === 'frame' ? 520 : 850,
       delay: pose && active ? 165 : 0,
       easing: !pose || active ? 'cubic-bezier(.25,.62,.25,1)' : 'ease-in-out',
       fill: 'both',
@@ -66,7 +69,7 @@ export function SceneLayer({
       }
       animation.cancel();
     };
-  }, [active, pose, covered]);
+  }, [active, pose, covered, kind]);
   if (!active && !retained) return null;
   return (
     <div

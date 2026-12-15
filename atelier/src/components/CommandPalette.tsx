@@ -1,3 +1,4 @@
+import { primaryRooms, roomFor } from '@/lib/rooms';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
@@ -16,7 +17,6 @@ import {
   Sun,
   Timer,
   Users,
-  Waves,
 } from 'lucide-react';
 import { useWorkbench } from '@/context/WorkbenchContext';
 import { t } from '@/lib/i18n';
@@ -54,7 +54,7 @@ export function CommandPalette() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const lang = data.settings.lang;
-  const activePalette = data.settings.sanctuaryScene === 'whale-bedroom' ? 'whale' : 'claude';
+  const activeRoom = roomFor(data.settings.sanctuaryScene);
 
   useEffect(() => {
     if (cmdOpen) {
@@ -66,14 +66,7 @@ export function CommandPalette() {
 
   const items = useMemo<CmdItem[]>(() => {
     const isZh = lang === 'zh';
-    const nextLightName =
-      activePalette === 'whale'
-        ? data.settings.theme === 'dark'
-          ? t(lang, 'themeWhaleLight')
-          : t(lang, 'themeWhaleDark')
-        : data.settings.theme === 'dark'
-          ? t(lang, 'themeLight')
-          : t(lang, 'themeDark');
+    const nextLightName = t(lang, activeRoom.themes[data.settings.theme === 'dark' ? 'light' : 'dark']);
 
     const base: CmdItem[] = [
       {
@@ -90,20 +83,13 @@ export function CommandPalette() {
         icon: <Sparkles className="h-4 w-4" />,
         run: () => setMode(mode === 'atelier' ? 'sanctuary' : 'atelier'),
       },
-      {
-        id: 'room-palette',
-        label:
-          activePalette === 'claude'
-            ? isZh
-              ? '步入潮汐卧室（切换深海冰川配色）'
-              : 'Walk to Tide Room (Whale Palette)'
-            : isZh
-              ? '回到 Claude 的书桌（切换曜石黄铜配色）'
-              : "Walk to Claude's Library (Claude Palette)",
-        hint: activePalette === 'claude' ? 'Whale' : 'Claude',
-        icon: activePalette === 'claude' ? <Waves className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />,
-        run: () => setSanctuaryScene(activePalette === 'claude' ? 'whale-bedroom' : 'claude-desk'),
-      },
+      ...primaryRooms.filter((room) => room !== activeRoom).map((room) => ({
+        id: 'room-' + room.scene,
+        label: (isZh ? '切换到' : 'Switch to ') + t(lang, room.name),
+        hint: t(lang, room.themes[data.settings.theme]),
+        icon: <room.Icon className="h-4 w-4" />,
+        run: () => setSanctuaryScene(room.scene),
+      })),
       {
         id: 'theme',
         label: isZh
@@ -226,7 +212,7 @@ export function CommandPalette() {
     }
     return filtered;
   }, [
-    activePalette,
+    activeRoom,
     addTask,
     data.pomo.status,
     data.settings.companion,
